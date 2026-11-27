@@ -1,12 +1,3 @@
----
-title: CampusPe Resume-JD Suitability Matcher
-emoji: 🎯
-colorFrom: blue
-colorTo: green
-sdk: docker
-app_port: 7860
----
-
 # Candidate–Job Suitability Evaluation System
 
 An end-to-end, reproducible Machine Learning system that evaluates candidate–job suitability from unstructured **Resume** and **Job Description (JD)** text, combining quantized ONNX semantic embeddings (`BAAI/bge-small-en-v1.5`), lexical TF-IDF alignment, and structured skill/experience/qualification gap modeling.
@@ -52,6 +43,7 @@ streamlit run app.py
 ### Reproducing Training & Analysis from Scratch
 Pre-trained weights (`artifacts/matcher_bundle.joblib`, `0.70 MB`) are included for instant inference. To reproduce all datasets, plots, and model training from scratch:
 ```bash
+pip install -r requirements-dev.txt
 python analyze.py --eda
 python train.py
 python analyze.py --eval
