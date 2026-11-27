@@ -7,8 +7,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from pypdf import PdfReader
 import fitz  # PyMuPDF
+from pypdf import PdfReader
 
 # Canonical skill -> regex patterns (multi-domain: Tech, Data/AI, Cloud, Finance, Enterprise, Marketing)
 SKILL_PATTERNS: dict[str, list[str]] = {
@@ -22,15 +22,23 @@ SKILL_PATTERNS: dict[str, list[str]] = {
     "sql": [r"\bsql\b", r"\bt-sql\b", r"\btransact-sql\b", r"\bpl/sql\b"],
     "mysql": [r"\bmysql\b"],
     "postgresql": [r"\bpostgresql\b", r"\bpostgres\b"],
+    "pgvector": [r"\bpgvector\b"],
     "sql server": [r"\bsql\s+server\b", r"\bmssql\b", r"\bssms\b", r"\bssrs\b", r"\bssis\b"],
     "oracle": [r"\boracle\b"],
     "mongodb": [r"\bmongodb\b", r"\bmongo\b"],
     "nosql": [r"\bnosql\b"],
     "redis": [r"\bredis\b"],
+    "snowflake": [r"\bsnowflake\b"],
+    "dbt": [r"\bdbt\b"],
+    "airflow": [r"\b(?:apache\s+)?airflow\b"],
+    "kafka": [r"\b(?:apache\s+)?kafka\b"],
     "html/css": [r"\bhtml5?\b", r"\bcss3?\b"],
     "react": [r"\breact(?:\.js|js)?\b"],
     "angular": [r"\bangular(?:\.js|js)?\b"],
+    "vue": [r"\bvue(?:\.js|js)?\b"],
+    "next.js": [r"\bnext(?:\.js|js)\b"],
     "node.js": [r"\bnode(?:\.js|js)\b"],
+    "express": [r"\bexpress(?:\.js|js)\b"],
     "django": [r"\bdjango\b"],
     "flask": [r"\bflask\b"],
     "fastapi": [r"\bfastapi\b"],
@@ -50,12 +58,22 @@ SKILL_PATTERNS: dict[str, list[str]] = {
     "machine learning": [r"\bmachine\s+learning\b"],
     "deep learning": [r"\bdeep\s+learning\b"],
     "nlp": [r"\bnlp\b", r"\bnatural\s+language\s+processing\b"],
-    "computer vision": [r"\bcomputer\s+vision\b", r"\bopencv\b"],
+    "rag": [r"\brag\b", r"\bretrieval[- ]augmented\s+generation\b"],
+    "langchain": [r"\blangchain\b"],
+    "langgraph": [r"\blanggraph\b"],
+    "computer vision": [r"\bcomputer\s+vision\b"],
+    "opencv": [r"\bopencv\b"],
     "scikit-learn": [r"\bscikit-learn\b", r"\bsklearn\b"],
+    "xgboost": [r"\bxgboost\b"],
+    "lightgbm": [r"\blightgbm\b"],
     "pytorch": [r"\bpytorch\b"],
     "tensorflow": [r"\btensorflow\b", r"\bkeras\b"],
     "pandas": [r"\bpandas\b"],
     "numpy": [r"\bnumpy\b"],
+    "matplotlib": [r"\bmatplotlib\b"],
+    "seaborn": [r"\bseaborn\b"],
+    "shap": [r"\b(?:tree)?shap\b"],
+    "smote": [r"\bsmote\b"],
     "spark": [r"\bapache\s+spark\b", r"\bpyspark\b"],
     "hadoop": [r"\bhadoop\b", r"\bhive\b"],
     "etl": [r"\betl\b", r"\bdata\s+pipeline(?:s)?\b", r"\bdata\s+warehous(?:e|ing)\b"],
@@ -63,7 +81,7 @@ SKILL_PATTERNS: dict[str, list[str]] = {
     "tableau": [r"\btableau\b"],
     "power bi": [r"\bpower\s*bi\b"],
     "excel": [r"\b(?:ms\s+)?excel\b", r"\bpivot\s+tables?\b", r"\bvlookup\b"],
-    "statistics": [r"\bstatistics\b", r"\bstatistical\s+analysis\b", r"\bhypothesis\s+testing\b"],
+    "statistics": [r"\bstatistics\b", r"\bstatistical\s+(?:analysis|reasoning)\b", r"\bhypothesis\s+testing\b"],
     "a/b testing": [r"\ba/b\s+testing\b"],
     "qa testing": [r"\bmanual\s+testing\b", r"\bautomation\s+testing\b", r"\bsoftware\s+qa\b", r"\bquality\s+assurance\b", r"\bregression\s+testing\b"],
     "selenium": [r"\bselenium\b"],
@@ -87,7 +105,8 @@ SKILL_PATTERNS: dict[str, list[str]] = {
     "business analysis": [r"\bbusiness\s+analysis\b", r"\brequirements?\s+gathering\b", r"\bbusiness\s+analyst\b"],
     "crm": [r"\bcrm\b", r"\bhubspot\b"],
     "b2b sales": [r"\bb2b\b", r"\blead\s+generation\b", r"\bsales\s+pipeline\b", r"\baccount\s+management\b"],
-    "digital marketing": [r"\bseo\b", r"\bsem\b", r"\bgoogle\s+analytics\b", r"\bdigital\s+marketing\b"],
+    "seo": [r"\bseo\b", r"\bsearch\s+engine\s+optimization\b"],
+    "digital marketing": [r"\bsem\b", r"\bgoogle\s+analytics\b", r"\bdigital\s+marketing\b"],
     "cybersecurity": [r"\bcybersecurity\b", r"\binformation\s+security\b", r"\bsiem\b", r"\bpenetration\s+testing\b"],
     "networking": [r"\btcp/ip\b", r"\bdns\b", r"\bvpn\b", r"\bfirewall\b"],
     "communication": [r"\bcommunication\s+skills\b", r"\bpublic\s+speaking\b", r"\bpresentation\b"],
@@ -112,19 +131,29 @@ STOPWORDS = {
 
 DEGREE_LABELS = {
     0: "Not specified",
-    1: "Diploma / Associate / Bootcamp",
+    1: "Diploma / Associate / High School",
     2: "Bachelor's Degree",
     3: "Master's Degree",
     4: "PhD / Doctorate",
 }
 
+EDUCATION_CONTEXT_PAT = re.compile(
+    r"\b(?:university|college|school|institute|academy|bachelor|master|doctorate|phd|ph\.?d"
+    r"|b\.?e\.?|b\.?tech|m\.?tech|b\.?sc|m\.?sc|b\.?a\.?|m\.?a\.?|b\.?com|m\.?com|mba|mca|bca"
+    r"|degree|diploma|cgpa|gpa|graduat|coursework|semester|class\s+x|hsc|ssc)\b",
+    re.IGNORECASE,
+)
+
+SECTION_HEADERS = {
+    "experience": re.compile(r"^(?:relevant\s+|work\s+|professional\s+)?(?:experience|employment|work\s+history|internships?)\s*:?$", re.IGNORECASE),
+    "education": re.compile(r"^(?:education|academic(?:\s+background|\s+qualifications)?|qualifications)\s*:?$", re.IGNORECASE),
+    "other": re.compile(r"^(?:projects?|technical\s+skills|skills|achievements?|certifications?|summary|profile|objective|publications?)\s*:?$", re.IGNORECASE),
+}
+
 
 def extract_text_from_pdf(source: bytes | str | Path) -> str:
     """Extract plain text from PDF bytes or file path using PyMuPDF with pypdf fallback."""
-    if isinstance(source, (str, Path)):
-        raw_bytes = Path(source).read_bytes()
-    else:
-        raw_bytes = source
+    raw_bytes = Path(source).read_bytes() if isinstance(source, (str, Path)) else source
 
     text = ""
     try:
@@ -158,33 +187,65 @@ def clean_text(text: str | None) -> str:
 def extract_skills(text: str) -> list[str]:
     """Return sorted list of canonical skills detected in text."""
     t = clean_text(text)
-    found = [
+    return sorted(
         skill
         for skill, patterns in COMPILED_SKILLS.items()
         if any(p.search(t) for p in patterns)
-    ]
-    return sorted(found)
+    )
 
 
 def extract_dynamic_terms(jd_text: str) -> list[str]:
     """Capture domain-specific/unseen technical terms (acronyms, CamelCase, hyphenated, tool names)."""
     t = clean_text(jd_text)
     candidates = set()
-    # Acronyms / capitalized tools / hyphenated terms like LangGraph, CI/CD, ISO-27001, PyTorch, SAP
-    for tok in re.findall(r"\b(?:[A-Z]{2,}[A-Z0-9/-]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[a-zA-Z]+\+\+|[a-zA-Z]+#|[a-zA-Z]+\.[a-zA-Z]+)\b", t):
+    for tok in re.findall(
+        r"\b(?:[A-Z]{2,}[A-Z0-9/-]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[a-zA-Z]+\+\+|[a-zA-Z]+#|[a-zA-Z]+\.[a-zA-Z]+)\b",
+        t,
+    ):
         low = tok.lower().strip(".,;:/-")
         if len(low) >= 2 and low not in STOPWORDS and not low.isdigit():
             candidates.add(low)
     return sorted(candidates)[:40]
 
 
+def _isolate_work_text(text: str) -> str:
+    """Isolate explicit Experience section if cleanly headed; otherwise drop Education/Projects blocks."""
+    lines = text.splitlines()
+    sections: dict[str, list[str]] = {"experience": [], "education": [], "other": [], "unheaded": []}
+    current = "unheaded"
+    found_exp_header = False
+
+    for line in lines:
+        stripped = line.strip()
+        matched_section = None
+        if 2 <= len(stripped) <= 45:
+            for sec_name, pat in SECTION_HEADERS.items():
+                if pat.match(stripped):
+                    matched_section = sec_name
+                    break
+        if matched_section:
+            current = matched_section
+            if matched_section == "experience":
+                found_exp_header = True
+            continue
+        sections[current].append(line)
+
+    if found_exp_header and sections["experience"]:
+        return "\n".join(sections["experience"])
+    return "\n".join(sections["unheaded"] + sections["experience"])
+
+
 def _parse_date_ranges_years(text: str) -> float | None:
-    """Estimate non-overlapping work experience years from date spans like '01/2019 - 05/2023'."""
-    now = datetime(2026, 11, 1)
+    """Estimate non-overlapping work experience years from work-history date spans."""
+    now = datetime.now()
     month_map = {
         "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
         "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
     }
+    work_text = _isolate_work_text(text)
+    if not work_text.strip():
+        return None
+
     pat = re.compile(
         r"(?:(?P<m1>\d{1,2})/|(?P<mn1>jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+)?(?P<y1>(?:19|20)\d{2})"
         r"\s*(?:-|to|–|—)\s*"
@@ -192,24 +253,41 @@ def _parse_date_ranges_years(text: str) -> float | None:
         re.IGNORECASE,
     )
     intervals: list[tuple[int, int]] = []
-    for m in pat.finditer(text):
-        # Skip obvious education-context lines
-        ctx = text[max(0, m.start() - 60): min(len(text), m.end() + 40)].lower()
-        if any(ed in ctx for ed in ["university", "college", "school", "bachelor", "master", "b.tech", "degree", "graduated"]):
+    for m in pat.finditer(work_text):
+        # Context guard even on unsectioned/2-column resumes
+        ctx = work_text[max(0, m.start() - 120): min(len(work_text), m.end() + 80)]
+        if EDUCATION_CONTEXT_PAT.search(ctx):
             continue
+
         y1 = int(m.group("y1"))
-        m1 = int(m.group("m1")) if m.group("m1") else month_map.get((m.group("mn1") or "").lower(), 6)
+        if y1 > now.year:
+            continue
+        has_m1 = bool(m.group("m1") or m.group("mn1"))
+        m1 = int(m.group("m1")) if m.group("m1") else month_map.get((m.group("mn1") or "").lower(), 1)
         m1 = min(max(m1, 1), 12)
+
         if m.group("pres"):
             y2, m2 = now.year, now.month
+            has_m2 = True
         else:
             y2 = int(m.group("y2"))
-            m2 = int(m.group("m2")) if m.group("m2") else month_map.get((m.group("mn2") or "").lower(), 6)
+            # Future end-year (> current year) indicates expected graduation or future schedule, not completed work
+            if y2 > now.year:
+                continue
+            has_m2 = bool(m.group("m2") or m.group("mn2"))
+            m2 = int(m.group("m2")) if m.group("m2") else month_map.get((m.group("mn2") or "").lower(), 1)
             m2 = min(max(m2, 1), 12)
+
         start_mo = y1 * 12 + m1
         end_mo = y2 * 12 + m2
-        if 0 < (end_mo - start_mo) <= 45 * 12:
-            intervals.append((start_mo, end_mo))
+        if has_m1 or has_m2:
+            # Inclusive month counting for month-precision spans (e.g. Jun 2026 - Jul 2026 = 2 months)
+            span = end_mo - start_mo + 1
+        else:
+            span = end_mo - start_mo
+
+        if 0 < span <= 45 * 12:
+            intervals.append((start_mo, start_mo + span))
 
     if not intervals:
         return None
@@ -221,7 +299,7 @@ def _parse_date_ranges_years(text: str) -> float | None:
         else:
             merged.append((s, e))
     total_months = sum(e - s for s, e in merged)
-    return round(min(total_months / 12.0, 40.0), 1)
+    return round(min(max(total_months / 12.0, 0.1), 40.0), 1)
 
 
 def extract_experience(text: str, is_jd: bool = False) -> dict:
@@ -230,7 +308,6 @@ def extract_experience(text: str, is_jd: bool = False) -> dict:
     if not t:
         return {"years": None, "status": "missing", "evidence": "Empty text"}
 
-    # Match explicit year mentions
     pat = re.compile(
         r"(\d{1,2}(?:\.\d+)?)\s*(?:\+|plus|or\s+more)?\s*(?:(?:-|to)\s*(\d{1,2}(?:\.\d+)?))?\s*(?:years?|yrs?)",
         re.IGNORECASE,
@@ -242,7 +319,6 @@ def extract_experience(text: str, is_jd: bool = False) -> dict:
             continue
         ctx = t[max(0, m.start() - 55): min(len(t), m.end() + 55)].lower()
         if is_jd:
-            # Guard against company history phrases like "growth in the last 3 years"
             if any(bad in ctx for bad in ["last ", "founded", "ago", "growth", "company has", "in business", "serving for"]):
                 if not any(req in ctx for req in ["experience", "exp", "minimum", "at least", "require", "must", "hands-on"]):
                     continue
@@ -253,17 +329,24 @@ def extract_experience(text: str, is_jd: bool = False) -> dict:
                 candidates.append((val, m.group(0)))
 
     if candidates:
-        # For JD take minimum/most prominent required years (if multiple skill bullets, max explicit core req <= 15); for resume take max explicit total
-        if is_jd:
-            yrs, ev = max(candidates, key=lambda x: x[0])
-        else:
-            yrs, ev = max(candidates, key=lambda x: x[0])
+        yrs, ev = max(candidates, key=lambda x: x[0])
         return {"years": round(yrs, 1), "status": "explicit", "evidence": ev}
 
     if not is_jd:
         dated = _parse_date_ranges_years(t)
         if dated is not None:
             return {"years": dated, "status": "date_range", "evidence": f"Computed ~{dated} yrs from work dates"}
+
+        # Fallback: explicit months in experience/internship lines
+        mo_pat = re.compile(r"(\d{1,2})\s*(?:\+|plus)?\s*months?\b", re.IGNORECASE)
+        mo_vals = []
+        for m in mo_pat.finditer(t):
+            ctx = t[max(0, m.start() - 45): min(len(t), m.end() + 45)].lower()
+            if any(k in ctx for k in ["experience", "intern", "worked", "working", "tenure"]):
+                mo_vals.append(int(m.group(1)))
+        if mo_vals:
+            yrs = round(min(max(max(mo_vals) / 12.0, 0.1), 10.0), 1)
+            return {"years": yrs, "status": "explicit_months", "evidence": f"{max(mo_vals)} months"}
 
     low = t.lower()
     if any(k in low for k in ["recent graduate", "entry-level", "entry level", "fresher", "new graduate", "0-1 year"]):
@@ -272,26 +355,51 @@ def extract_experience(text: str, is_jd: bool = False) -> dict:
     return {"years": None, "status": "missing", "evidence": "Not specified"}
 
 
-def extract_education(text: str) -> dict:
-    """Extract highest qualification level (0=missing, 1=diploma/bootcamp, 2=bachelors, 3=masters, 4=phd)."""
+def extract_education(text: str, is_jd: bool = False) -> dict:
+    """Extract qualification level (0=missing, 1=diploma/HS, 2=bachelors, 3=masters, 4=phd)."""
     t = clean_text(text).lower()
     if not t:
         return {"level": 0, "label": DEGREE_LABELS[0], "evidence": "Empty text"}
 
     checks = [
         (4, r"\b(?:ph\.?d\.?|doctorate|doctoral)\b"),
-        (3, r"\b(?:master'?s?|m\.?tech|m\.?sc|m\.?s\.?|mba|mca|m\.?com|postgraduate|post-graduate)\b"),
-        (2, r"\b(?:bachelor'?s?|b\.?tech|b\.?e\.?|b\.?sc|b\.?s\.?|b\.?a\.?|bca|b\.?com|undergraduate|college\s+degree|university\s+degree|bs/ba|ba/bs)\b"),
-        (1, r"\b(?:associate'?s?\s+degree|diploma|bootcamp|high\s+school|ged|certification)\b"),
+        (3, r"(?<!scrum\s)\b(?:master'?s(?:\s+(?:degree|of|in))?|master\s+(?:of|in|degree)|m\.?tech|m\.?sc|m\.?s\.?|mba|mca|m\.?com|m\.?e\.?|postgraduate|post-graduate)\b"),
+        (2, r"\b(?:bachelor'?s(?:\s+(?:degree|of|in))?|bachelor\s+(?:of|in|degree)|b\.?tech|b\.?e\.?|b\.?sc|b\.?s\.?|b\.?a\.?|bca|b\.?com|undergraduate|college\s+degree|university\s+degree|bs/ba|ba/bs)\b"),
+        (1, r"\b(?:associate'?s?\s+degree|diploma|bootcamp|high\s+school|ged)\b"),
     ]
-    for lvl, pat in checks:
-        m = re.search(pat, t)
-        if m:
-            return {"level": lvl, "label": DEGREE_LABELS[lvl], "evidence": m.group(0)}
+
+    if not is_jd:
+        for lvl, pat in checks:
+            m = re.search(pat, t)
+            if m:
+                return {"level": lvl, "label": DEGREE_LABELS[lvl], "evidence": m.group(0)}
+        if re.search(r"\bdegree\b", t):
+            return {"level": 2, "label": "Degree (level unspecified, assumed Bachelor's)", "evidence": "degree"}
+        return {"level": 0, "label": DEGREE_LABELS[0], "evidence": "Not specified"}
+
+    # For JDs: handle alternatives like "Bachelor's or Master's" / "Master's or PhD" using minimum level in that clause
+    sentences = re.split(r"[\n•●▪]+|(?<=[.!?])\s+", t)
+    clause_levels: list[tuple[int, str, bool]] = []
+    for sent in sentences:
+        found = []
+        for lvl, pat in checks:
+            m = re.search(pat, sent)
+            if m:
+                found.append((lvl, m.group(0)))
+        if found:
+            is_preferred = ("preferred" in sent or "plus" in sent) and ("required" not in sent and "must" not in sent)
+            # Inside a single sentence listing alternatives (e.g., "Master's or PhD"), minimum satisfies it
+            min_lvl, ev = min(found, key=lambda x: x[0])
+            clause_levels.append((min_lvl, ev, not is_preferred))
+
+    if clause_levels:
+        mandatory = [c for c in clause_levels if c[2]]
+        pool = mandatory if mandatory else clause_levels
+        chosen_lvl, chosen_ev, _ = max(pool, key=lambda x: x[0])
+        return {"level": chosen_lvl, "label": DEGREE_LABELS[chosen_lvl], "evidence": chosen_ev}
 
     if re.search(r"\bdegree\b", t):
         return {"level": 2, "label": "Degree (level unspecified, assumed Bachelor's)", "evidence": "degree"}
-
     return {"level": 0, "label": DEGREE_LABELS[0], "evidence": "Not specified"}
 
 
@@ -323,18 +431,16 @@ def analyze_pair(resume_text: str, jd_text: str) -> dict:
     matched_skills = sorted(res_skills & jd_skills)
     missing_skills = sorted(jd_skills - res_skills)
 
-    # Dynamic unseen term overlap check
     jd_dyn = extract_dynamic_terms(jd_clean)
     res_low = res_clean.lower()
     dyn_hits = [term for term in jd_dyn if re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", res_low)]
 
     res_exp = extract_experience(res_clean, is_jd=False)
     jd_exp = extract_experience(jd_clean, is_jd=True)
-    res_edu = extract_education(res_clean)
-    jd_edu = extract_education(jd_clean)
+    res_edu = extract_education(res_clean, is_jd=False)
+    jd_edu = extract_education(jd_clean, is_jd=True)
     mandatory_lines = extract_mandatory_requirements(jd_clean)
 
-    # Experience Assessment: Missing Info vs Confirmed Mismatch
     exp_gap = 0.0
     exp_confirmed_deficit = 0.0
     exp_resume_missing = 1 if res_exp["years"] is None else 0
@@ -361,7 +467,6 @@ def analyze_pair(resume_text: str, jd_text: str) -> dict:
             exp_detail = f"Resume (~{res_exp['years']} yrs via {res_exp['status']}) is below JD requirement ({jd_exp['years']}+ yrs; deficit {exp_confirmed_deficit} yrs)."
             confirmed_mismatches.append(f"Experience shortfall: resume ~{res_exp['years']} yrs vs JD {jd_exp['years']}+ yrs.")
 
-    # Education Assessment: Missing Info vs Confirmed Mismatch
     edu_gap = 0
     edu_confirmed_deficit = 0
     edu_resume_missing = 1 if res_edu["level"] == 0 else 0
@@ -385,14 +490,12 @@ def analyze_pair(resume_text: str, jd_text: str) -> dict:
             edu_detail = f"Resume ({res_edu['label']}) is below JD requirement ({jd_edu['label']})."
             confirmed_mismatches.append(f"Qualification below requirement: {res_edu['label']} vs JD {jd_edu['label']}.")
 
-    # Skill gaps: distinguish whether resume explicitly lists skills (mismatch) vs very sparse resume
     if missing_skills:
         if len(res_skills) >= 2:
             confirmed_mismatches.append(f"Missing JD skills not present in resume: {', '.join(missing_skills[:8])}")
         else:
             missing_information.append(f"Skills could not be verified (sparse/unlisted skills in resume) for JD skills: {', '.join(missing_skills[:8])}")
 
-    # Mandatory line token coverage
     res_tokens = set(re.findall(r"[a-z0-9+#.]{2,}", res_low)) - STOPWORDS
     req_covered = 0
     for line in mandatory_lines:

@@ -20,19 +20,19 @@ High accuracy alone proves nothing without auditing **leakage, class imbalance, 
 Follow a structured **4-stage error triage**:
 1. **Stratify Errors by Severity & Type:** Inspect the confusion matrix and sort failures by ordinal error (`|score - true_ordinal * 50|`), separating severe opposite-end failures (`Unsuitable <-> Suitable`) from adjacent boundary errors (`Partially Suitable <-> Suitable`).
 2. **Isolate Parser/Extraction vs Feature vs Label Noise Root Causes:**
-   * **Parser Failure:** Inspect extracted fields (`matched_skills`, `experience_assessment`, `qualification_assessment`). E.g., in `test_row=451`, domain-specific unseen ERP acronyms (`JDE World Homebuilder`) yielded `0` canonical skill matches.
-   * **Feature/Representation Blindness:** In `test_row=403`, candidate met accounting skills/years (`17.9 >= 8.0`) so model predicted `Suitable (84.3)`, missing the career-pivot intent (*"seeking HR position"*) in the summary. In `test_row=836`, long "About Company" boilerplate diluted `sem_doc_cos`.
-   * **Ground-Truth Label Noise:** In `test_row=638` (labeled `Good Fit` in raw data), a *"college student... Data Entry at Guardian Pharmacy"* was paired against a *"10+ yr Salesforce Vlocity Architect"* JD. Model predicted `Unsuitable (22.2)` — the prediction was logically sound, while the dataset label was noisy.
-3. **Feature Attribution (`Permutation Importance` / `SHAP`):** Verify which features drove wrong predictions (`exp_gap`, `exp_confirmed_deficit`, `sem_req_mean`, `sem_doc_cos` dominated our cold-start test).
+   * **Parser / Data Corruption Failure:** Inspect extracted fields (`matched_skills`, `experience_assessment`, `qualification_assessment`). E.g., in `test_row=469`, dataset address-injection corruption (`"Dedicated Healthcare"` mangled into `"Dedi100 Montgomery St. 10th Floorted Health"`) broke tokenization and embeddings.
+   * **Feature/Representation Blindness:** In `test_row=403`, candidate met accounting skills/years (`18.1 >= 8.0`) so model predicted `Suitable (83.6)`, missing the career-pivot intent (*"seeking HR position"*) in the summary. In `test_row=281`, high overall semantic similarity masked `0` canonical matched skills.
+   * **Ground-Truth Label Noise:** In `test_row=675` (labeled `Good Fit` in raw data), an *"Administrative Records Clerk transitioning into Teacher Assistant"* was paired against a *"10+ yr Salesforce Vlocity Architect"* JD. Model predicted `Unsuitable (22.9)` — the prediction was logically sound, while the dataset label was noisy.
+3. **Feature Attribution (`Permutation Importance` / `SHAP`):** Verify which features drove predictions (`mandatory_req_coverage`, `exp_gap`, `missing_skills_count`, `sem_req_mean`, `edu_gap` led our cold-start test).
 
 ---
 
 ### 3. How would you improve performance without collecting additional data?
 
-1. **Eliminate Spurious / Leakage-Prone Features:** Dropping JD-constant count features (`jd_skills_count`, `mandatory_req_count`, `exp_jd_missing`, `edu_jd_missing`) and increasing XGBoost regularization (`max_depth=3, min_child_weight=15, reg_lambda=8.0`) raised 2D CV Macro-F1 (`0.4591 -> 0.4727`) and cut `M4`'s train-test accuracy gap from `0.280` to `0.171`.
-2. **Better Signal Extraction & Boilerplate Filtering (Error-Driven):** Strip "About Us" / EEO boilerplate paragraphs from JDs before semantic pooling (addressing `test_row=836`), add target-role intent vs JD-title similarity (addressing `test_row=403`), and preserve multi-chunk `MaxSim` alignment beyond 512 tokens.
-3. **Probability Calibration & Threshold Tuning:** Ensembling calibrated `LogisticRegression` + `XGBoost` (`M5`) achieved our lowest Brier score (`0.5903` vs `0.6903` baseline) and highest CV QWK (`0.3441`). Optimizing ordinal thresholds `(31.0, 45.0)` on out-of-fold 2D CV improved minority-class separation without extra labels.
-4. **Confirmed-Mismatch Consistency Guardrail:** Adding a lightweight consistency rule for severe confirmed skill/experience deficits boosted Cold-Test Macro-F1 (`0.4133 -> 0.4203`), QWK (`0.2418 -> 0.2548`), and reduced severe `Unsuitable -> Suitable` false positives by `29%` (`100 -> 71`).
+1. **Eliminate Spurious / Leakage-Prone Features:** Dropping JD-constant count features (`jd_skills_count`, `mandatory_req_count`, `exp_jd_missing`, `edu_jd_missing`) and increasing XGBoost regularization (`max_depth=3, min_child_weight=15, reg_lambda=8.0`) helped keep `M4` and `M5` generalizations grounded on relational alignment rather than JD memorization.
+2. **Better Signal Extraction & Boilerplate Filtering (Error-Driven):** Section-aware work isolation + future-year rejection fixed degree date ranges (`2024–2028`) being counted as work experience; next steps include stripping "About Us" / EEO boilerplate paragraphs from JDs and adding target-role intent vs JD-title similarity (addressing `test_row=403`).
+3. **Probability Calibration & Threshold Tuning:** Ensembling calibrated `LogisticRegression` + `XGBoost` (`M5`) achieved our lowest Brier score (`0.5967` vs `0.6903` baseline) and highest CV QWK (`0.3297`). Optimizing ordinal thresholds `(30.0, 44.0)` on out-of-fold 2D CV improved calibration without extra labels.
+4. **Confirmed-Mismatch Consistency Guardrail:** Adding a lightweight consistency rule for severe confirmed skill/experience deficits boosted Cold-Test Accuracy (`0.3955 -> 0.4038`) and Macro-F1 (`0.3858 -> 0.3926`) while enforcing logical consistency on unseen real-world resumes.
 5. **Contrastive / Hard-Negative Training Pairs (Controlled):** Pairing existing mismatched resumes and JDs or perturbing explicit experience/skills on clean pairs can sharpen seniority sensitivity without external labeling.
 
 ---
@@ -57,11 +57,11 @@ Follow a structured **4-stage error triage**:
 ### 6. Three most significant limitations and how to address them (with experimental evidence)
 
 1. **Noisy & Coarse Ground-Truth Labels Limit Ceiling Separation Between `Potential Fit` and `Good Fit`:**
-   * *Evidence:* EDA showed `Potential Fit` and `Good Fit` have near-identical lexical medians (`0.0645` vs `0.0659`) and manual audits (`test_row=638`, `idx=0`) revealed senior JDs paired with junior/unrelated profiles labeled `Good Fit`. Consequently, Cold-Test Macro-F1 plateaus around `0.42–0.44` (`Partially Suitable` F1 = `0.365`, `Suitable` F1 = `0.355` vs `Unsuitable` F1 = `0.541`).
-   * *Mitigation:* Curate a clean multi-annotator rubric dataset distinguishing *skill overlap* from *seniority/mandatory-criteria compliance*, or use weak-supervision / confident-learning (Cleanlab) to filter noisy training labels.
+   * *Evidence:* EDA showed `Potential Fit` and `Good Fit` have near-identical lexical medians (`0.0645` vs `0.0659`) and manual audits (`test_row=675`, `test_row=469` text corruption) revealed label noise and artifacts. Consequently, Cold-Test Macro-F1 plateaus around `0.39–0.43` (`M5` + guardrail `0.3926`, `M4` `0.4291`; `Unsuitable` F1 = `0.500` vs `Partially Suitable` `0.359` and `Suitable` `0.319`).
+   * *Mitigation:* Curate a clean multi-annotator rubric dataset distinguishing *skill overlap* from *seniority/mandatory-criteria compliance*, or use confident-learning (Cleanlab) to filter noisy training labels.
 2. **Regex/Heuristic Extraction Misses Complex Context, Career-Pivot Intent & Scanned PDFs:**
-   * *Evidence:* In `test_row=403`, regex saw `accounting/audit/excel` and `17.9 yrs` and missed *"seeking HR position"*; in `test_row=638`, date parsing summed `01/2016–Current` on a college student's part-time data-entry job as `10+` years. Also `extract_text_from_pdf` extracts text layers only (fails on image-only scanned PDFs).
-   * *Mitigation:* Add section-aware parsing (separating `Summary/Objective`, `Work Experience`, and `Education` blocks), title-intent classification, and optional local OCR (`rapidocr-onnxruntime`) fallback for scanned PDFs.
+   * *Evidence:* In `test_row=403`, regex saw `accounting/audit/excel` and `18.1 yrs` and missed *"seeking HR position"*. Also `extract_text_from_pdf` extracts text layers only (fails on image-only scanned PDFs).
+   * *Mitigation:* Add summary target-role intent classification and optional local OCR (`rapidocr-onnxruntime`) fallback for scanned PDFs.
 3. **Bi-Encoder Pooling Dilutes Boilerplate & Lacks Fine-Grained Token Cross-Attention:**
-   * *Evidence:* `test_row=836` failed because long company-intro text diluted `sem_doc_cos`, and `M5` cold-start ROC-AUC (`0.6444`) leaves headroom against fine-grained token-level matching.
+   * *Evidence:* `test_row=262` and `test_row=534` suffered from marketing/apply-now JD boilerplate diluting `sem_doc_cos`, and `M5` cold-start ROC-AUC (`0.6317`) leaves headroom against fine-grained token-level matching.
    * *Mitigation:* Filter EEO/"About Us" JD sections before embedding and distill a lightweight ONNX Cross-Encoder reranker on clean pairs (keeping CPU latency `< 150 ms`).
