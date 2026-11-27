@@ -1,0 +1,152 @@
+{
+  "audit": {
+    "raw_total": 8000,
+    "raw_train": 6241,
+    "raw_test": 1759,
+    "unique_resumes": 643,
+    "unique_jds": 351,
+    "unique_pairs": 7993,
+    "exact_duplicate_extra_rows": 7,
+    "conflicting_label_pairs": 6,
+    "clean_total": 7987,
+    "official_test_resume_leak_count": 1758,
+    "official_test_resume_leak_pct": 99.94,
+    "official_test_jd_leak_count": 0,
+    "official_test_jd_leak_pct": 0.0,
+    "official_test_exact_pair_leak_count": 0,
+    "official_test_true_cold_count": 1,
+    "official_test_true_cold_pct": 0.06,
+    "block_counts": {
+      "train": 3515,
+      "diag_unseen_resume": 1956,
+      "diag_unseen_jd": 1664,
+      "test_cold": 852
+    },
+    "block_label_counts": {
+      "train": {
+        "No Fit": 1773,
+        "Good Fit": 887,
+        "Potential Fit": 855
+      },
+      "test_cold": {
+        "No Fit": 423,
+        "Potential Fit": 222,
+        "Good Fit": 207
+      },
+      "diag_unseen_jd": {
+        "No Fit": 813,
+        "Good Fit": 426,
+        "Potential Fit": 425
+      },
+      "diag_unseen_resume": {
+        "No Fit": 984,
+        "Potential Fit": 496,
+        "Good Fit": 476
+      }
+    }
+  },
+  "class_distribution": {
+    "No Fit": 3993,
+    "Potential Fit": 1998,
+    "Good Fit": 1996
+  },
+  "resume_words_by_label": {
+    "mean": {
+      "Good Fit": 698.58,
+      "No Fit": 705.28,
+      "Potential Fit": 705.53
+    },
+    "median": {
+      "Good Fit": 619.0,
+      "No Fit": 618.0,
+      "Potential Fit": 614.0
+    },
+    "min": {
+      "Good Fit": 154,
+      "No Fit": 84,
+      "Potential Fit": 154
+    },
+    "max": {
+      "Good Fit": 2738,
+      "No Fit": 3134,
+      "Potential Fit": 2738
+    }
+  },
+  "jd_words_by_label": {
+    "mean": {
+      "Good Fit": 406.01,
+      "No Fit": 372.52,
+      "Potential Fit": 362.84
+    },
+    "median": {
+      "Good Fit": 351.0,
+      "No Fit": 313.0,
+      "Potential Fit": 311.0
+    },
+    "min": {
+      "Good Fit": 34,
+      "No Fit": 11,
+      "Potential Fit": 11
+    },
+    "max": {
+      "Good Fit": 1254,
+      "No Fit": 1254,
+      "Potential Fit": 1081
+    }
+  },
+  "kw_resume_words_p": 0.7791316215833166,
+  "kw_jd_words_p": 2.7979560071409998e-12,
+  "spearman_jd_words_label": {
+    "rho": 0.0541,
+    "p": 1.3242460369396925e-06
+  },
+  "tfidf_cos_by_label": {
+    "mean": {
+      "Good Fit": 0.0801,
+      "No Fit": 0.0566,
+      "Potential Fit": 0.0768
+    },
+    "median": {
+      "Good Fit": 0.0659,
+      "No Fit": 0.0458,
+      "Potential Fit": 0.0645
+    },
+    "std": {
+      "Good Fit": 0.053,
+      "No Fit": 0.042,
+      "Potential Fit": 0.0525
+    }
+  },
+  "kw_tfidf_cos_p": 1.2623174890507822e-100,
+  "spearman_tfidf_cos_label": {
+    "rho": 0.2337,
+    "p": 1.507614641447095e-99
+  },
+  "missing_rates_pct": {
+    "resume_city_state_artifact": 51.52,
+    "resume_missing_explicit_years": 62.76,
+    "jd_missing_explicit_years": 31.79,
+    "resume_missing_degree": 38.64,
+    "jd_missing_degree": 36.75
+  },
+  "resumes_100pct_nofit": 132,
+  "jds_100pct_nofit": 46,
+  "domain_summary": {
+    "count": {
+      "Software / IT": 3427,
+      "Other": 1427,
+      "Finance / Accounting": 1259,
+      "Data / AI": 1085,
+      "Enterprise / PM": 646,
+      "Sales / Marketing": 143
+    },
+    "good_fit_pct": {
+      "Software / IT": 26.5,
+      "Other": 31.0,
+      "Finance / Accounting": 18.8,
+      "Data / AI": 25.0,
+      "Enterprise / PM": 20.6,
+      "Sales / Marketing": 2.1
+    }
+  }
+}

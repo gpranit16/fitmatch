@@ -1,0 +1,323 @@
+{
+  "cold_test_classification_report": {
+    "Unsuitable": {
+      "precision": 0.6911764705882353,
+      "recall": 0.4444444444444444,
+      "f1-score": 0.5410071942446043,
+      "support": 423.0
+    },
+    "Partially Suitable": {
+      "precision": 0.29395604395604397,
+      "recall": 0.481981981981982,
+      "f1-score": 0.3651877133105802,
+      "support": 222.0
+    },
+    "Suitable": {
+      "precision": 0.3472222222222222,
+      "recall": 0.36231884057971014,
+      "f1-score": 0.3546099290780142,
+      "support": 207.0
+    },
+    "accuracy": 0.43427230046948356,
+    "macro avg": {
+      "precision": 0.4441182455888339,
+      "recall": 0.4295817556687122,
+      "f1-score": 0.42026827887773294,
+      "support": 852.0
+    },
+    "weighted avg": {
+      "precision": 0.5041090244331752,
+      "recall": 0.43427230046948356,
+      "f1-score": 0.4499084164783631,
+      "support": 852.0
+    }
+  },
+  "cold_test_confusion_matrix": [
+    [
+      188,
+      164,
+      71
+    ],
+    [
+      45,
+      107,
+      70
+    ],
+    [
+      39,
+      93,
+      75
+    ]
+  ],
+  "top_permutation_importances": [
+    {
+      "feature": "exp_gap",
+      "importance": 0.0182
+    },
+    {
+      "feature": "exp_confirmed_deficit",
+      "importance": 0.0117
+    },
+    {
+      "feature": "sem_req_mean",
+      "importance": 0.008
+    },
+    {
+      "feature": "sem_doc_cos",
+      "importance": 0.007
+    },
+    {
+      "feature": "matched_skills_count",
+      "importance": 0.0031
+    },
+    {
+      "feature": "sem_req_max",
+      "importance": 0.0009
+    },
+    {
+      "feature": "jd_token_coverage",
+      "importance": 0.0003
+    },
+    {
+      "feature": "exp_resume_missing",
+      "importance": 0.0002
+    },
+    {
+      "feature": "edu_resume_missing",
+      "importance": -0.0002
+    },
+    {
+      "feature": "missing_skills_count",
+      "importance": -0.0004
+    },
+    {
+      "feature": "skill_match_ratio",
+      "importance": -0.0011
+    },
+    {
+      "feature": "edu_gap",
+      "importance": -0.0018
+    }
+  ],
+  "category_metrics": {
+    "Data / AI": {
+      "count": 165,
+      "accuracy": 0.4667,
+      "macro_f1": 0.4586,
+      "mean_score": 51.6
+    },
+    "Enterprise / PM": {
+      "count": 59,
+      "accuracy": 0.4915,
+      "macro_f1": 0.3549,
+      "mean_score": 41.9
+    },
+    "Finance / Accounting": {
+      "count": 114,
+      "accuracy": 0.3947,
+      "macro_f1": 0.3912,
+      "mean_score": 58.4
+    },
+    "Other": {
+      "count": 161,
+      "accuracy": 0.3975,
+      "macro_f1": 0.3967,
+      "mean_score": 58.6
+    },
+    "Software / IT": {
+      "count": 353,
+      "accuracy": 0.4391,
+      "macro_f1": 0.4117,
+      "mean_score": 52.3
+    }
+  },
+  "error_analysis_cases": [
+    {
+      "test_row": 712,
+      "jd_domain": "Software / IT",
+      "true_label": "Unsuitable",
+      "pred_label": "Suitable",
+      "matching_score": 80.3,
+      "matched_skills": [
+        "agile/scrum",
+        "jira",
+        "leadership",
+        "sdlc",
+        "sql"
+      ],
+      "missing_skills": [
+        "communication",
+        "java",
+        "kubernetes",
+        "microservices"
+      ],
+      "exp_assessment": "Resume (~15.0 yrs via explicit) meets JD requirement (15.0+ yrs).",
+      "edu_assessment": "Resume (Master's Degree) meets/exceeds JD (Bachelor's Degree).",
+      "resume_snippet": "SummaryAccomplished Information Technology Professional currently working at a global pharmaceutical company for over 15 years with extensive experience in software development in all phases of development from requireme",
+      "jd_snippet": "Primary Location: Melbourne, Florida V-Soft Consulting is currently hiring for an Application Software Engineering V for our premier client in Melbourne, Florida. Education And Experience Years of Experience: 15+ years.B"
+    },
+    {
+      "test_row": 638,
+      "jd_domain": "Software / IT",
+      "true_label": "Suitable",
+      "pred_label": "Unsuitable",
+      "matching_score": 22.2,
+      "matched_skills": [],
+      "missing_skills": [
+        "salesforce"
+      ],
+      "exp_assessment": "Resume (~15.9 yrs via date_range) meets JD requirement (10.0+ yrs).",
+      "edu_assessment": "Resume (Diploma / Associate / Bootcamp) meets/exceeds JD (Diploma / Associate / Bootcamp).",
+      "resume_snippet": "Professional ProfileI am a hard worker and college student with years of experience in learning new skills and am always ready to advance my knowledge. ExperienceData Entry,01/2016toCurrentGuardian Pharmacy\u2013Menomonee Fal",
+      "jd_snippet": "Experienced in Salesforce Industries Communications cloud.Certification a plus*10+ years in SFDC 5+ years of experience in Telecom domain solutioning for Quoteto Cash Architect software solutions using Vlocity, Omnistudi"
+    },
+    {
+      "test_row": 94,
+      "jd_domain": "Data / AI",
+      "true_label": "Unsuitable",
+      "pred_label": "Partially Suitable",
+      "matching_score": 69.9,
+      "matched_skills": [
+        "sql"
+      ],
+      "missing_skills": [
+        "azure",
+        "microservices",
+        "nosql",
+        "postgresql"
+      ],
+      "exp_assessment": "JD does not specify minimum years; resume shows 8.7 yrs (date_range).",
+      "edu_assessment": "Resume (Bachelor's Degree) meets/exceeds JD (Bachelor's Degree).",
+      "resume_snippet": "SummaryLeadership-oriented certified technology professional entering a career in Computer Management. Critical thinker who can demonstrate the ability to succeed in a high paced environment and who consistently exceeds ",
+      "jd_snippet": "Data Engineer Level 3 6 Months Contract to Hire Database developer to develop and support cloud DB systems. Proficiency in the maintenance and administration https:kroger.talentnow.aicandidates?query=notPlacedof distribu"
+    },
+    {
+      "test_row": 451,
+      "jd_domain": "Enterprise / PM",
+      "true_label": "Partially Suitable",
+      "pred_label": "Unsuitable",
+      "matching_score": 23.5,
+      "matched_skills": [],
+      "missing_skills": [
+        "leadership"
+      ],
+      "exp_assessment": "Resume (~8.0 yrs via explicit) is below JD requirement (10.0+ yrs; deficit 2.0 yrs).",
+      "edu_assessment": "Resume (Bachelor's Degree) meets/exceeds JD (Bachelor's Degree).",
+      "resume_snippet": "SummaryCurrently have 8 years of experience in a variety of domains encompassing application layer, user mode drivers and compilers. HighlightsC, C++, C#, Python API: DirectX, OpenGL, Django (Beginner) Development Tools:",
+      "jd_snippet": "-> Share resume to shan@imrsoft.com Job Title : JDE Business AnalystLocation : REMOTE Mandatory Skills : JDE World Homebuilder Job Description : Extensive experience (>10 years) in JDE World Homebuilder, Job Cost, and Pr"
+    },
+    {
+      "test_row": 403,
+      "jd_domain": "Finance / Accounting",
+      "true_label": "Partially Suitable",
+      "pred_label": "Suitable",
+      "matching_score": 84.3,
+      "matched_skills": [
+        "accounting",
+        "audit",
+        "excel"
+      ],
+      "missing_skills": [
+        "financial reporting",
+        "gaap"
+      ],
+      "exp_assessment": "Resume (~17.9 yrs via date_range) meets JD requirement (8.0+ yrs).",
+      "edu_assessment": "Resume (Diploma / Associate / Bootcamp) is below JD requirement (Bachelor's Degree).",
+      "resume_snippet": "SummaryA business management graduate with significant experience in disability services, human resources and finance department; seeking to apply my abilities to position in a human resource department. Proven ability t",
+      "jd_snippet": "Position Title: Senior Accountant Organization: Jewish Family Service of San Diego Department: Family and Community Services Division Organization: Jewish Family Service of San Diego Position Type: Full-Time (37.5+ hours"
+    },
+    {
+      "test_row": 836,
+      "jd_domain": "Other",
+      "true_label": "Suitable",
+      "pred_label": "Partially Suitable",
+      "matching_score": 40.2,
+      "matched_skills": [
+        "agile/scrum"
+      ],
+      "missing_skills": [
+        "business analysis"
+      ],
+      "exp_assessment": "Resume (~11.5 yrs via date_range) meets JD requirement (5.0+ yrs).",
+      "edu_assessment": "JD requests Bachelor's Degree, but no formal degree was found in resume (missing info).",
+      "resume_snippet": "SummaryJessica, is highly skilled, accomplished IT software developer with strong experience in software design, development and implementation of enterprise billing and order management applications. She is experienced ",
+      "jd_snippet": "About Grainger Grainger is a leading broad line distributor with operations primarily in North America, Japan and the United Kingdom. We achieve our purpose, We Keep the World Working, by serving more than 4.5 million cu"
+    }
+  ],
+  "predict_contract_tests": {
+    "1_strong_match_pdf": {
+      "latency_ms": 1210.1,
+      "matching_score": 84.3,
+      "suitability": "Suitable",
+      "matched_skills": [
+        "aws",
+        "docker",
+        "machine learning",
+        "python",
+        "scikit-learn",
+        "sql"
+      ],
+      "confirmed_mismatches": [],
+      "missing_information": [],
+      "json_serializable": true
+    },
+    "2_partial_match": {
+      "latency_ms": 75.3,
+      "matching_score": 65.7,
+      "suitability": "Partially Suitable",
+      "matched_skills": [
+        "python"
+      ],
+      "confirmed_mismatches": [
+        "Experience shortfall: resume ~1.5 yrs vs JD 5.0+ yrs.",
+        "Qualification below requirement: Bachelor's Degree vs JD Master's Degree.",
+        "Missing JD skills not present in resume: aws, docker, kubernetes, machine learning, nlp"
+      ],
+      "missing_information": [],
+      "json_serializable": true
+    },
+    "3_clear_mismatch": {
+      "latency_ms": 68.1,
+      "matching_score": 29.5,
+      "suitability": "Unsuitable",
+      "matched_skills": [],
+      "confirmed_mismatches": [
+        "Qualification below requirement: Diploma / Associate / Bootcamp vs JD Bachelor's Degree.",
+        "Missing JD skills not present in resume: java, kubernetes, microservices, postgresql, spring boot"
+      ],
+      "missing_information": [],
+      "json_serializable": true
+    },
+    "4_missing_info_not_mismatch": {
+      "latency_ms": 67.5,
+      "matching_score": 84.2,
+      "suitability": "Suitable",
+      "matched_skills": [
+        "aws",
+        "docker",
+        "postgresql",
+        "python"
+      ],
+      "confirmed_mismatches": [],
+      "missing_information": [
+        "Experience duration (3.0+ yrs required by JD) is not stated in resume.",
+        "Qualification (Bachelor's Degree requested by JD) not found in resume."
+      ],
+      "json_serializable": true
+    },
+    "5_empty_guardrail": {
+      "latency_ms": 0.0,
+      "matching_score": 0.0,
+      "suitability": "Unsuitable",
+      "matched_skills": [],
+      "confirmed_mismatches": [
+        "Insufficient resume or job description content (< 5 words)."
+      ],
+      "missing_information": [],
+      "json_serializable": true
+    }
+  },
+  "median_inference_latency_ms": 71.7,
+  "process_rss_mb_with_model": 883.1,
+  "pdf_roundtrip_chars": 154
+}
