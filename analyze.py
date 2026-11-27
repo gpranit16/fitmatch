@@ -386,7 +386,7 @@ def run_eval() -> None:
     raw_scores = np.clip(100.0 * (0.5 * proba[:, 1] + 1.0 * proba[:, 2]), 0.0, 100.0)
     t_low, t_high = bundle["score_thresholds"]
     norm_scores = np.array([
-        _normalize_score(apply_consistency_guardrail(float(s), d, t_high)[0], t_low, t_high)
+        _normalize_score(apply_consistency_guardrail(float(s), d, t_low, t_high)[0], t_low, t_high)
         for s, d in zip(raw_scores, diags)
     ])
     y_pred = np.where(norm_scores >= 70.0, 2, np.where(norm_scores >= 40.0, 1, 0))

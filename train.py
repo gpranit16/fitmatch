@@ -1,4 +1,4 @@
-"""Train, validate (4-fold 2D group CV), calibrate thresholds, benchmark, and save best matcher."""
+"""Train, validate (4-fold 2D group CV), augment hard negatives, benchmark, and save best matcher."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ import numpy as np
 import pandas as pd
 import psutil
 from scipy.stats import spearmanr
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import VotingClassifier
+from sklearn.ensemble import RandomForestClassifier, VotingClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
@@ -24,6 +23,7 @@ from sklearn.metrics import (
     precision_recall_fscore_support,
     roc_auc_score,
 )
+from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils.class_weight import compute_sample_weight
@@ -38,11 +38,30 @@ SEED = 42
 ID_TO_SUITABILITY = {0: "Unsuitable", 1: "Partially Suitable", 2: "Suitable"}
 
 # Exclude pure JD-constant count columns so trees cannot memorize training JDs
-JD_CONSTANT_COLS = {"jd_skills_count", "mandatory_req_count", "exp_jd_missing", "edu_jd_missing"}
+JD_CONSTANT_COLS = {
+    "jd_skills_count",
+    "core_jd_skills_count",
+    "mandatory_req_count",
+    "exp_jd_missing",
+    "edu_jd_missing",
+}
+
+MONOTONE_MAP = {
+    "skill_match_ratio": 1,
+    "core_skill_match_ratio": 1,
+    "idf_jd_coverage": 1,
+    "sem_doc_cos": 1,
+    "sem_req_mean": 1,
+    "sem_req_p25": 1,
+    "mandatory_req_coverage": 1,
+    "exp_confirmed_deficit": -1,
+    "edu_confirmed_deficit": -1,
+    "missing_skills_count": -1,
+}
 
 
 def expected_suitability_score(proba: np.ndarray) -> np.ndarray:
-    """Map calibrated [P(Unsuitable), P(Partially Suitable), P(Suitable)] -> 0-100 score."""
+    """Map [P(Unsuitable), P(Partially Suitable), P(Suitable)] -> 0-100 score."""
     return np.clip(100.0 * (0.5 * proba[:, 1] + 1.0 * proba[:, 2]), 0.0, 100.0)
 
 
@@ -56,9 +75,9 @@ def apply_score_thresholds(scores: np.ndarray, t_low: float, t_high: float) -> n
 def tune_score_thresholds(y_true: np.ndarray, scores: np.ndarray) -> tuple[float, float]:
     """Find ordinal score thresholds (t_low, t_high) on OOF CV scores maximizing Macro-F1 + QWK."""
     best_obj = -1.0
-    best_pair = (38.0, 60.0)
-    for t_low in np.linspace(24.0, 46.0, 23):
-        for t_high in np.linspace(max(t_low + 8.0, 44.0), 68.0, 25):
+    best_pair = (33.0, 48.0)
+    for t_low in np.linspace(26.0, 44.0, 19):
+        for t_high in np.linspace(max(t_low + 8.0, 42.0), 66.0, 25):
             preds = apply_score_thresholds(scores, float(t_low), float(t_high))
             mf1 = f1_score(y_true, preds, average="macro", zero_division=0)
             qwk = cohen_kappa_score(y_true, preds, weights="quadratic")
@@ -130,32 +149,168 @@ def make_cv_folds(tr_df: pd.DataFrame):
 
 def build_or_load_caches(df: pd.DataFrame):
     cache_path = DATA_DIR / "feature_cache.joblib"
+    r_texts = df["resume_text"].tolist()
+    j_texts = df["job_description_text"].tolist()
+
     if cache_path.exists():
         print(f"Loading cached embeddings & diagnostics from {cache_path}...")
         cached = joblib.load(cache_path)
-        return cached["r_emb"], cached["j_emb"], cached["diag"]
+        r_emb_cache = cached.get("r_emb")
+        j_emb_cache = cached.get("j_emb")
+        diag_cache = cached.get("diag")
+        if r_emb_cache is not None and j_emb_cache is not None and diag_cache is not None:
+            return r_emb_cache, j_emb_cache, diag_cache
+    else:
+        r_emb_cache = j_emb_cache = None
 
-    r_texts = df["resume_text"].tolist()
-    j_texts = df["job_description_text"].tolist()
-    print("Precomputing ONNX chunk embeddings for unique resumes & JDs...")
+    if r_emb_cache is None:
+        print("Embedding unique resumes...")
+        r_emb_cache = precompute_chunk_embeddings(r_texts, is_jd=False)
+
     t0 = time.perf_counter()
-    r_emb_cache = precompute_chunk_embeddings(r_texts, is_jd=False)
+    print("Embedding boilerplate-stripped unique JDs & refreshing diagnostics...")
     j_emb_cache = precompute_chunk_embeddings(j_texts, is_jd=True)
-    print(f"Embedded {len(r_emb_cache)} unique resumes & {len(j_emb_cache)} unique JDs in {time.perf_counter()-t0:.1f}s")
-
-    print("Precomputing structured pair diagnostics...")
     diag_cache: dict[tuple[str, str], dict] = {}
     for r, j in zip(r_texts, j_texts):
         key = (_text_hash(r), _text_hash(j))
         if key not in diag_cache:
             diag_cache[key] = analyze_pair(r, j)
+    print(f"Refreshed {len(j_emb_cache)} JDs & {len(diag_cache)} pair diagnostics in {time.perf_counter()-t0:.1f}s")
 
     joblib.dump({"r_emb": r_emb_cache, "j_emb": j_emb_cache, "diag": diag_cache}, cache_path, compress=3)
     return r_emb_cache, j_emb_cache, diag_cache
 
 
-def make_models() -> dict[str, tuple[str, object, bool, bool]]:
-    """Return dict of name -> (feature_mode, estimator_factory, needs_sample_weight, use_score_thresholds)."""
+def compute_oof_noise_weights(X: np.ndarray, y: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Gentle 2D-CV confident learning: down-weight severe label contradictions without deleting rows."""
+    weights = np.ones(len(y), dtype=np.float32)
+    n_splits = min(3, len(np.unique(groups)))
+    if n_splits < 2:
+        return weights
+    gkf = GroupKFold(n_splits=n_splits)
+    oof_p = np.zeros((len(y), 3), dtype=np.float32)
+    for tr_i, va_i in gkf.split(X, y, groups=groups):
+        clf = Pipeline([("sc", StandardScaler()), ("lr", LogisticRegression(C=0.3, max_iter=500, random_state=SEED))])
+        clf.fit(X[tr_i], y[tr_i])
+        oof_p[va_i] = clf.predict_proba(X[va_i])
+
+    assigned_p = oof_p[np.arange(len(y)), y]
+    max_p = oof_p.max(axis=1)
+    # Only down-weight high-confidence opposite contradictions
+    noisy = (assigned_p < 0.14) & (max_p > 0.62)
+    weights[noisy] = 0.35
+    return weights
+
+
+def augment_hard_negatives(
+    X: np.ndarray,
+    y: np.ndarray,
+    weights: np.ndarray,
+    cols: list[str],
+    seed: int = SEED,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Train-only synthetic hard negatives (keyword spam, OOD non-resume prose, core-skill drop)."""
+    if "action_verb_density" not in cols or "resume_structure_score" not in cols:
+        return X, y, weights
+
+    rng = np.random.default_rng(seed)
+    pos_idx = np.where(y >= 1)[0]
+    if len(pos_idx) < 30:
+        return X, y, weights
+
+    col_i = {c: i for i, c in enumerate(cols)}
+    n_each = max(20, int(0.05 * len(X)))
+
+    def pick(n: int) -> np.ndarray:
+        return X[rng.choice(pos_idx, size=n, replace=True)].copy()
+
+    # 1. Keyword-spam negatives: strong skills/semantic overlap, zero verbs/structure
+    spam = pick(n_each)
+    spam[:, col_i["action_verb_density"]] = rng.uniform(0.0, 0.004, size=n_each)
+    spam[:, col_i["resume_structure_score"]] = rng.choice([0.0, 0.25], size=n_each, p=[0.7, 0.3])
+    spam[:, col_i["exp_resume_missing"]] = 1.0
+    spam[:, col_i["edu_resume_missing"]] = 1.0
+    spam[:, col_i["exp_gap"]] = 0.0
+    spam[:, col_i["exp_confirmed_deficit"]] = 0.0
+    spam[:, col_i["edu_gap"]] = 0.0
+    spam[:, col_i["edu_confirmed_deficit"]] = 0.0
+
+    # 2. OOD non-resume prose negatives: high/medium verbs & prose, low resume structure & low core skills
+    ood = pick(n_each)
+    ood[:, col_i["resume_structure_score"]] = rng.choice([0.0, 0.25], size=n_each, p=[0.6, 0.4])
+    ood[:, col_i["skill_match_ratio"]] = rng.uniform(0.0, 0.28, size=n_each)
+    ood[:, col_i["core_skill_match_ratio"]] = rng.uniform(0.0, 0.25, size=n_each)
+    ood[:, col_i["matched_skills_count"]] = rng.integers(0, 3, size=n_each)
+    ood[:, col_i["exp_resume_missing"]] = 1.0
+    ood[:, col_i["edu_resume_missing"]] = 1.0
+    ood[:, col_i["exp_gap"]] = 0.0
+    ood[:, col_i["exp_confirmed_deficit"]] = 0.0
+    if "sem_doc_cos" in col_i:
+        ood[:, col_i["sem_doc_cos"]] = rng.uniform(0.45, 0.68, size=n_each)
+        ood[:, col_i["sem_req_mean"]] = rng.uniform(0.45, 0.66, size=n_each)
+
+    # 3. Core-stack missing negatives: peripheral overlap (0.25-0.44), core title skills near 0
+    core_drop = pick(n_each)
+    core_drop[:, col_i["core_skill_match_ratio"]] = rng.uniform(0.0, 0.25, size=n_each)
+    core_drop[:, col_i["skill_match_ratio"]] = rng.uniform(0.20, 0.42, size=n_each)
+    core_drop[:, col_i["idf_jd_coverage"]] = rng.uniform(0.05, 0.25, size=n_each)
+    if "sem_req_mean" in col_i:
+        core_drop[:, col_i["sem_req_mean"]] = np.minimum(core_drop[:, col_i["sem_req_mean"]], 0.65)
+
+    # 4. Concise missing-info valid profiles (keeps real short summaries with verbs & high skills from triggering OOD reject)
+    good_idx = np.where(y == 2)[0]
+    n_concise = min(n_each, len(good_idx))
+    concise = X[rng.choice(good_idx, size=n_concise, replace=True)].copy()
+    concise[:, col_i["resume_structure_score"]] = rng.choice([0.0, 0.25, 0.50], size=n_concise, p=[0.4, 0.4, 0.2])
+    concise[:, col_i["action_verb_density"]] = rng.uniform(0.025, 0.08, size=n_concise)
+    concise[:, col_i["exp_resume_missing"]] = 1.0
+    concise[:, col_i["edu_resume_missing"]] = 1.0
+    concise[:, col_i["exp_gap"]] = 0.0
+    concise[:, col_i["exp_confirmed_deficit"]] = 0.0
+    concise[:, col_i["edu_gap"]] = 0.0
+    concise[:, col_i["edu_confirmed_deficit"]] = 0.0
+    concise[:, col_i["skill_match_ratio"]] = np.maximum(concise[:, col_i["skill_match_ratio"]], 0.60)
+    concise[:, col_i["core_skill_match_ratio"]] = np.maximum(concise[:, col_i["core_skill_match_ratio"]], 0.60)
+
+    X_aug = np.vstack([X, spam, ood, core_drop, concise])
+    y_aug = np.concatenate([y, np.zeros(3 * n_each, dtype=int), np.full(n_concise, 2, dtype=int)])
+    w_aug = np.concatenate([weights, np.full(3 * n_each + n_concise, 0.85, dtype=np.float32)])
+    return X_aug, y_aug, w_aug
+
+
+def make_models(all_cols: list[str]) -> dict[str, tuple[str, object, bool, bool]]:
+    """Return dict of name -> (feature_mode, factory_fn, apply_aug_and_weights, use_score_thresholds)."""
+    mono_tuple = tuple(MONOTONE_MAP.get(c, 0) for c in all_cols)
+
+    def make_xgb():
+        return XGBClassifier(
+            n_estimators=180,
+            max_depth=3,
+            learning_rate=0.04,
+            subsample=0.80,
+            colsample_bytree=0.80,
+            reg_lambda=8.0,
+            min_child_weight=15,
+            monotone_constraints=mono_tuple,
+            eval_metric="mlogloss",
+            random_state=SEED,
+            n_jobs=4,
+        )
+
+    def make_lr(balanced: bool = False):
+        return Pipeline([
+            ("scaler", StandardScaler()),
+            (
+                "clf",
+                LogisticRegression(
+                    C=0.5,
+                    class_weight="balanced" if balanced else None,
+                    max_iter=1000,
+                    random_state=SEED,
+                ),
+            ),
+        ])
+
     return {
         "M0_Baseline_TFIDF_Cosine": (
             "cosine_only",
@@ -166,107 +321,65 @@ def make_models() -> dict[str, tuple[str, object, bool, bool]]:
             False,
             False,
         ),
-        "M1_Lexical_Struct_LogReg": (
-            "no_semantic_relational",
-            lambda: Pipeline([
-                ("scaler", StandardScaler()),
-                ("clf", LogisticRegression(C=0.5, class_weight="balanced", max_iter=1000, random_state=SEED)),
-            ]),
-            False,
+        "M1_Logistic_Regression": (
+            "all_relational",
+            lambda: make_lr(balanced=True),
+            True,
             False,
         ),
-        "M2_Lexical_Struct_XGB": (
-            "no_semantic_relational",
-            lambda: XGBClassifier(
-                n_estimators=160,
-                max_depth=3,
-                learning_rate=0.04,
-                subsample=0.80,
-                colsample_bytree=0.80,
-                reg_lambda=8.0,
-                min_child_weight=15,
-                eval_metric="mlogloss",
+        "M2_Random_Forest": (
+            "all_relational",
+            lambda: RandomForestClassifier(
+                n_estimators=240,
+                max_depth=8,
+                min_samples_leaf=8,
+                class_weight="balanced_subsample",
                 random_state=SEED,
                 n_jobs=4,
             ),
             True,
             False,
         ),
-        "M3_Hybrid_Semantic_LogReg": (
+        "M3_Monotonic_XGBoost": (
+            "all_relational",
+            make_xgb,
+            True,
+            True,
+        ),
+        "M4_Soft_Voting_Ensemble": (
             "all_relational",
             lambda: Pipeline([
                 ("scaler", StandardScaler()),
-                ("clf", LogisticRegression(C=0.5, class_weight="balanced", max_iter=1000, random_state=SEED)),
+                (
+                    "clf",
+                    VotingClassifier(
+                        estimators=[
+                            ("lr", LogisticRegression(C=0.5, max_iter=1000, random_state=SEED)),
+                            ("xgb", make_xgb()),
+                        ],
+                        voting="soft",
+                        weights=[1.0, 1.5],
+                    ),
+                ),
             ]),
-            False,
-            False,
-        ),
-        "M4_Hybrid_Semantic_XGB_Reg": (
-            "all_relational",
-            lambda: XGBClassifier(
-                n_estimators=160,
-                max_depth=3,
-                learning_rate=0.04,
-                subsample=0.80,
-                colsample_bytree=0.80,
-                reg_lambda=8.0,
-                min_child_weight=15,
-                eval_metric="mlogloss",
-                random_state=SEED,
-                n_jobs=4,
-            ),
             True,
-            False,
-        ),
-        "M5_Hybrid_Calibrated_Ensemble": (
-            "all_relational",
-            lambda: VotingClassifier(
-                estimators=[
-                    (
-                        "lr",
-                        CalibratedClassifierCV(
-                            Pipeline([
-                                ("scaler", StandardScaler()),
-                                ("clf", LogisticRegression(C=0.5, max_iter=1000, random_state=SEED)),
-                            ]),
-                            cv=3,
-                            method="sigmoid",
-                        ),
-                    ),
-                    (
-                        "xgb",
-                        CalibratedClassifierCV(
-                            XGBClassifier(
-                                n_estimators=160,
-                                max_depth=3,
-                                learning_rate=0.04,
-                                subsample=0.80,
-                                colsample_bytree=0.80,
-                                reg_lambda=8.0,
-                                min_child_weight=15,
-                                eval_metric="mlogloss",
-                                random_state=SEED,
-                                n_jobs=4,
-                            ),
-                            cv=3,
-                            method="sigmoid",
-                        ),
-                    ),
-                ],
-                voting="soft",
-                weights=[1.0, 1.5],
-            ),
-            False,
             True,
         ),
     }
 
 
+def _fit_model(est, X: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None = None) -> None:
+    if sample_weight is None:
+        est.fit(X, y)
+    elif isinstance(est, Pipeline):
+        est.fit(X, y, clf__sample_weight=sample_weight)
+    else:
+        est.fit(X, y, sample_weight=sample_weight)
+
+
 def slice_features(X: np.ndarray, names: list[str], mode: str) -> tuple[np.ndarray, list[str]]:
     if mode == "cosine_only":
         idx = [names.index("tfidf_word_cos")]
-    elif mode == "no_semantic_relational":
-        idx = [i for i, n in enumerate(names) if (not n.startswith("sem_")) and (n not in JD_CONSTANT_COLS)]
     elif mode == "all_relational":
         idx = [i for i, n in enumerate(names) if n not in JD_CONSTANT_COLS]
     else:
@@ -307,7 +420,15 @@ def main() -> None:
             tr_df.loc[va_mask, "job_description_text"].tolist(),
             r_emb_cache=r_emb_cache, j_emb_cache=j_emb_cache, diag_cache=diag_cache,
         )
-        fold_data.append((k, X_f_tr, tr_df.loc[tr_mask, "label_id"].values, X_f_va, tr_df.loc[va_mask, "label_id"].values, fb.feature_names_))
+        fold_data.append((
+            k,
+            X_f_tr,
+            tr_df.loc[tr_mask, "label_id"].values,
+            tr_df.loc[tr_mask, "r_hash"].values,
+            X_f_va,
+            tr_df.loc[va_mask, "label_id"].values,
+            fb.feature_names_,
+        ))
 
     full_fb = RelationalFeatureBuilder(include_semantic=True).fit(
         tr_df["resume_text"].tolist(), tr_df["job_description_text"].tolist(),
@@ -318,25 +439,29 @@ def main() -> None:
     X_res, _ = full_fb.transform(te_res_df["resume_text"].tolist(), te_res_df["job_description_text"].tolist(), r_emb_cache, j_emb_cache, diag_cache)
 
     y_tr = tr_df["label_id"].values
+    g_tr = tr_df["r_hash"].values
     y_cold = te_cold_df["label_id"].values
     y_jd = te_jd_df["label_id"].values
     y_res = te_res_df["label_id"].values
 
-    models = make_models()
+    _, rel_cols = slice_features(X_tr, full_fb.feature_names_, "all_relational")
+    models = make_models(rel_cols)
     results: dict[str, dict] = {}
     trained_models: dict[str, tuple[object, str, tuple[float, float] | None]] = {}
 
-    for name, (mode, factory, use_sw, use_thresh) in models.items():
+    for name, (mode, factory, use_aug, use_thresh) in models.items():
         oof_y, oof_proba = [], []
         fold_probas = []
-        for k, Xf_tr, yf_tr, Xf_va, yf_va, f_names in fold_data:
-            X1, _ = slice_features(Xf_tr, f_names, mode)
+        for k, Xf_tr, yf_tr, gf_tr, Xf_va, yf_va, f_names in fold_data:
+            X1, cols1 = slice_features(Xf_tr, f_names, mode)
             X2, _ = slice_features(Xf_va, f_names, mode)
             est = factory()
-            if use_sw:
-                est.fit(X1, yf_tr, sample_weight=compute_sample_weight("balanced", yf_tr))
+            if use_aug:
+                w1 = compute_oof_noise_weights(X1, yf_tr, gf_tr)
+                X1_fit, y1_fit, w1_fit = augment_hard_negatives(X1, yf_tr, w1, cols1, seed=SEED + k)
+                _fit_model(est, X1_fit, y1_fit, sample_weight=w1_fit)
             else:
-                est.fit(X1, yf_tr)
+                _fit_model(est, X1, yf_tr)
             p_va = est.predict_proba(X2)
             fold_probas.append((yf_va, est.predict(X2), p_va))
             oof_y.append(yf_va)
@@ -363,10 +488,12 @@ def main() -> None:
 
         final_est = factory()
         t_fit = time.perf_counter()
-        if use_sw:
-            final_est.fit(X_tr_sub, y_tr, sample_weight=compute_sample_weight("balanced", y_tr))
+        if use_aug:
+            w_full = compute_oof_noise_weights(X_tr_sub, y_tr, g_tr)
+            X_fit, y_fit, w_fit = augment_hard_negatives(X_tr_sub, y_tr, w_full, used_cols, seed=SEED)
+            _fit_model(final_est, X_fit, y_fit, sample_weight=w_fit)
         else:
-            final_est.fit(X_tr_sub, y_tr)
+            _fit_model(final_est, X_tr_sub, y_tr)
         fit_sec = round(time.perf_counter() - t_fit, 2)
 
         def eval_split(X_s, y_s):
@@ -395,7 +522,7 @@ def main() -> None:
             f"[{name}] CV Macro-F1={cv_mean['macro_f1']:.4f} QWK={cv_mean['qwk']:.4f} | "
             f"Cold-Test Macro-F1={cold_metrics['macro_f1']:.4f} Acc={cold_metrics['accuracy']:.4f} "
             f"QWK={cold_metrics['qwk']:.4f} Brier={cold_metrics['brier_score']:.4f} "
-            f"Train-Test-Gap={train_metrics['accuracy']-cold_metrics['accuracy']:.3f}"
+            f"Gap={train_metrics['accuracy']-cold_metrics['accuracy']:.3f}"
         )
 
     def cv_rank_key(item):

@@ -1,171 +1,161 @@
 {
   "cold_test_classification_report": {
     "Unsuitable": {
-      "precision": 0.6887966804979253,
-      "recall": 0.39243498817966904,
-      "f1-score": 0.5,
+      "precision": 0.6472868217054264,
+      "recall": 0.3947990543735225,
+      "f1-score": 0.49045521292217326,
       "support": 423.0
     },
     "Partially Suitable": {
-      "precision": 0.2831168831168831,
-      "recall": 0.49099099099099097,
-      "f1-score": 0.35914332784184516,
+      "precision": 0.2847826086956522,
+      "recall": 0.5900900900900901,
+      "f1-score": 0.3841642228739003,
       "support": 222.0
     },
     "Suitable": {
-      "precision": 0.3053097345132743,
-      "recall": 0.3333333333333333,
-      "f1-score": 0.3187066974595843,
+      "precision": 0.2835820895522388,
+      "recall": 0.18357487922705315,
+      "f1-score": 0.22287390029325513,
       "support": 207.0
     },
-    "accuracy": 0.40375586854460094,
+    "accuracy": 0.39436619718309857,
     "macro avg": {
-      "precision": 0.42574109937602755,
-      "recall": 0.4055864375013311,
-      "f1-score": 0.3926166751004765,
+      "precision": 0.40521717331777246,
+      "recall": 0.38948800789688853,
+      "f1-score": 0.3658311120297762,
       "support": 852.0
     },
     "weighted avg": {
-      "precision": 0.48992025697983366,
-      "recall": 0.40375586854460094,
-      "f1-score": 0.41925129713030934,
+      "precision": 0.4644666164896052,
+      "recall": 0.39436619718309857,
+      "f1-score": 0.3977487205455269,
       "support": 852.0
     }
   },
   "cold_test_confusion_matrix": [
     [
-      166,
-      174,
-      83
+      167,
+      207,
+      49
     ],
     [
-      39,
-      109,
-      74
+      44,
+      131,
+      47
     ],
     [
-      36,
-      102,
-      69
+      47,
+      122,
+      38
     ]
   ],
   "top_permutation_importances": [
     {
-      "feature": "mandatory_req_coverage",
-      "importance": 0.0085
-    },
-    {
-      "feature": "exp_gap",
-      "importance": 0.0066
-    },
-    {
-      "feature": "missing_skills_count",
-      "importance": 0.0064
-    },
-    {
       "feature": "sem_req_mean",
-      "importance": 0.0062
-    },
-    {
-      "feature": "edu_gap",
-      "importance": 0.005
+      "importance": 0.0209
     },
     {
       "feature": "sem_req_max",
-      "importance": 0.0045
+      "importance": 0.0159
     },
     {
-      "feature": "exp_resume_missing",
-      "importance": 0.0028
+      "feature": "exp_gap",
+      "importance": 0.0133
+    },
+    {
+      "feature": "core_skill_match_ratio",
+      "importance": 0.0103
     },
     {
       "feature": "exp_confirmed_deficit",
-      "importance": 0.0027
+      "importance": 0.0096
     },
     {
-      "feature": "edu_confirmed_deficit",
-      "importance": 0.0025
+      "feature": "dynamic_term_coverage",
+      "importance": 0.0083
     },
     {
-      "feature": "matched_skills_count",
-      "importance": 0.0018
-    },
-    {
-      "feature": "sem_doc_cos",
-      "importance": 0.0005
+      "feature": "action_verb_density",
+      "importance": 0.008
     },
     {
       "feature": "edu_resume_missing",
-      "importance": -0.002
+      "importance": 0.0078
+    },
+    {
+      "feature": "sem_req_p25",
+      "importance": 0.0073
+    },
+    {
+      "feature": "sem_req_min",
+      "importance": 0.0073
+    },
+    {
+      "feature": "sem_doc_cos",
+      "importance": 0.0073
+    },
+    {
+      "feature": "token_jaccard",
+      "importance": 0.0065
     }
   ],
   "category_metrics": {
     "Data / AI": {
       "count": 165,
-      "accuracy": 0.4242,
-      "macro_f1": 0.4224,
-      "mean_score": 53.2
+      "accuracy": 0.3758,
+      "macro_f1": 0.366,
+      "mean_score": 51.9
     },
     "Enterprise / PM": {
       "count": 59,
-      "accuracy": 0.4746,
-      "macro_f1": 0.3475,
-      "mean_score": 43.5
+      "accuracy": 0.4915,
+      "macro_f1": 0.3639,
+      "mean_score": 40.5
     },
     "Finance / Accounting": {
       "count": 114,
-      "accuracy": 0.4211,
-      "macro_f1": 0.4122,
-      "mean_score": 58.5
+      "accuracy": 0.4649,
+      "macro_f1": 0.4293,
+      "mean_score": 51.1
     },
     "Other": {
       "count": 161,
-      "accuracy": 0.3727,
-      "macro_f1": 0.3732,
-      "mean_score": 60.0
+      "accuracy": 0.323,
+      "macro_f1": 0.3104,
+      "mean_score": 55.6
     },
     "Software / IT": {
       "count": 353,
-      "accuracy": 0.3909,
-      "macro_f1": 0.3661,
-      "mean_score": 54.1
+      "accuracy": 0.3966,
+      "macro_f1": 0.3604,
+      "mean_score": 50.4
     }
   },
   "error_analysis_cases": [
     {
-      "test_row": 262,
+      "test_row": 225,
       "jd_domain": "Other",
       "true_label": "Unsuitable",
       "pred_label": "Suitable",
-      "matching_score": 80.9,
+      "matching_score": 85.0,
       "matched_skills": [
-        ".net",
-        "agile/scrum",
-        "c#",
-        "html/css",
-        "java",
-        "javascript",
-        "sql"
-      ],
-      "missing_skills": [
         "accounting",
-        "angular",
-        "aws",
-        "azure",
-        "data modeling",
-        "devops"
+        "excel",
+        "financial reporting",
+        "gaap"
       ],
-      "exp_assessment": "JD does not specify minimum years; resume shows 7.0 yrs (explicit).",
-      "edu_assessment": "Resume (Bachelor's Degree) is below JD requirement (Master's Degree).",
-      "resume_snippet": "SummaryEIT certified Engineer and ASTQB Certified QA Professional with extensive Coding Experience in C#. Over 7+ years of experience in IT industry, involving software design, analysis, documentation and testing of diff",
-      "jd_snippet": "The position is described below. If you want to apply, click the Apply Now button at the top or bottom of this page. After you click Apply Now and complete your application, you'll be invited to create a profile, which w"
+      "missing_skills": [],
+      "exp_assessment": "Resume (~7.1 yrs via date_range) is below JD requirement (8.0+ yrs; deficit 0.9 yrs).",
+      "edu_assessment": "JD requests Bachelor's Degree, but no formal degree was found in resume (missing info).",
+      "resume_snippet": "Professional SummaryDetail-driven accounting professional experienced in examining and analyzing accounting records, financial statements, and financial reports to assess accuracy and compliance with GAAP standards. Pers",
+      "jd_snippet": "Dexian, formerly Hunter Hollis is working with a client that has a need to bring on an Accounting Manager for their site in the Durham, RTP area. This role does offer some flexibility with a hybrid schedule and is in a v"
     },
     {
       "test_row": 675,
       "jd_domain": "Software / IT",
       "true_label": "Suitable",
       "pred_label": "Unsuitable",
-      "matching_score": 22.9,
+      "matching_score": 8.8,
       "matched_skills": [],
       "missing_skills": [
         "salesforce"
@@ -176,82 +166,88 @@
       "jd_snippet": "Experienced in Salesforce Industries Communications cloud.Certification a plus*10+ years in SFDC 5+ years of experience in Telecom domain solutioning for Quoteto Cash Architect software solutions using Vlocity, Omnistudi"
     },
     {
-      "test_row": 281,
+      "test_row": 239,
       "jd_domain": "Software / IT",
       "true_label": "Unsuitable",
       "pred_label": "Partially Suitable",
       "matching_score": 69.7,
       "matched_skills": [],
       "missing_skills": [
-        ".net",
         "aws",
-        "azure",
-        "c#",
+        "data modeling",
         "docker",
-        "excel"
+        "java",
+        "kubernetes",
+        "leadership"
       ],
       "exp_assessment": "Resume (~5.0 yrs via explicit) meets JD requirement (5.0+ yrs).",
-      "edu_assessment": "Resume (Master's Degree) meets/exceeds JD (Bachelor's Degree).",
+      "edu_assessment": "JD specifies no degree requirement; resume lists Master's Degree.",
       "resume_snippet": "Professional SummaryHighly regarded self-starter with a masters degree in computer science. Offering more than 5 years as a software engineer in dynamic environments. Looking for a position to develop Reports/Dashboards ",
-      "jd_snippet": "About the jobWe are seeking a Senior Full Stack Software Engineer to build and scale business-critical web products. This is a unique opportunity to work alongside an experienced team that excels at building quality clie"
+      "jd_snippet": "Role: Senior Software Engineer Type: Full-Time As a Senior Software Engineer, you'll lead modern tech projects using Java, Docker, and data modeling. What You'll Do: Define product architecture with leadership.Translate "
     },
     {
-      "test_row": 469,
-      "jd_domain": "Enterprise / PM",
+      "test_row": 436,
+      "jd_domain": "Finance / Accounting",
       "true_label": "Partially Suitable",
       "pred_label": "Unsuitable",
-      "matching_score": 25.7,
+      "matching_score": 13.7,
       "matched_skills": [],
       "missing_skills": [
-        "agile/scrum",
-        "business analysis",
-        "communication"
+        "cpa",
+        "tax"
       ],
-      "exp_assessment": "JD does not specify minimum years; resume shows 6.5 yrs (date_range).",
-      "edu_assessment": "JD requests Master's Degree, but no formal degree was found in resume (missing info).",
-      "resume_snippet": "SummaryDedi100 Montgomery St. 10th Floorted Health 100 Montgomery St. 10th Floorre Administrator at improving team productivity, policies, clini100 Montgomery St. 10th Floorl processes, and performance improvement to mai",
-      "jd_snippet": "Job SummaryWe are looking for a Business Analyst for our team. This candidate requires experience within a Health Insurance company. This candidate must have experience working in a billing environment and must have exce"
+      "exp_assessment": "JD requires 3.0+ yrs, but resume duration is not explicitly stated (missing info, not confirmed mismatch).",
+      "edu_assessment": "JD specifies no degree requirement; resume lists Master's Degree.",
+      "resume_snippet": "SummaryFinancial Accountant specializing in financial planning, reporting and analysis in both private and public sectors.Well-informed accountant adept at supplying quick responses to financial inquiries from internal m",
+      "jd_snippet": "Senior Tax Accountant: CPA preferred with minimum 3 years Tax Experience. Preparation of Individual, Partnership, Corporations Trusts Tax Returns, Tax Research, Employee Retention Credits. Boutique Firm in downtown Princ"
     },
     {
-      "test_row": 403,
+      "test_row": 417,
       "jd_domain": "Finance / Accounting",
       "true_label": "Partially Suitable",
       "pred_label": "Suitable",
-      "matching_score": 83.6,
+      "matching_score": 86.8,
       "matched_skills": [
         "accounting",
-        "audit",
-        "excel"
-      ],
-      "missing_skills": [
         "financial reporting",
         "gaap"
       ],
-      "exp_assessment": "Resume (~18.1 yrs via date_range) meets JD requirement (8.0+ yrs).",
-      "edu_assessment": "Resume (Diploma / Associate / High School) is below JD requirement (Bachelor's Degree).",
-      "resume_snippet": "SummaryA business management graduate with significant experience in disability services, human resources and finance department; seeking to apply my abilities to position in a human resource department. Proven ability t",
-      "jd_snippet": "Position Title: Senior Accountant Organization: Jewish Family Service of San Diego Department: Family and Community Services Division Organization: Jewish Family Service of San Diego Position Type: Full-Time (37.5+ hours"
+      "missing_skills": [
+        "cpa"
+      ],
+      "exp_assessment": "Resume (~7.1 yrs via date_range) meets JD requirement (5.0+ yrs).",
+      "edu_assessment": "JD requests Bachelor's Degree, but no formal degree was found in resume (missing info).",
+      "resume_snippet": "Professional SummaryDetail-driven accounting professional experienced in examining and analyzing accounting records, financial statements, and financial reports to assess accuracy and compliance with GAAP standards. Pers",
+      "jd_snippet": "We are looking for top of market talent to help grow and innovate our company. At Thorne we make products that matter - ones that make people's lives better. We count on our team members to challenge and push the boundar"
     },
     {
-      "test_row": 534,
+      "test_row": 586,
       "jd_domain": "Software / IT",
       "true_label": "Suitable",
       "pred_label": "Partially Suitable",
-      "matching_score": 40.2,
-      "matched_skills": [],
-      "missing_skills": [
-        "communication"
+      "matching_score": 40.3,
+      "matched_skills": [
+        "aws",
+        "java"
       ],
-      "exp_assessment": "JD does not specify minimum years; resume shows 11.7 yrs (date_range).",
-      "edu_assessment": "JD requests Bachelor's Degree, but no formal degree was found in resume (missing info).",
-      "resume_snippet": "SummaryJessica, is highly skilled, accomplished IT software developer with strong experience in software design, development and implementation of enterprise billing and order management applications. She is experienced ",
-      "jd_snippet": "Rightware is the company behind the Kanzi family of software tools and services used by automakers for design and development of advanced digital user interfaces. Our mission is to help automakers increase brand value wi"
+      "missing_skills": [
+        "data modeling",
+        "docker",
+        "kubernetes",
+        "leadership",
+        "microservices",
+        "nosql"
+      ],
+      "exp_assessment": "Resume (~5.0 yrs via explicit) meets JD requirement (5.0+ yrs).",
+      "edu_assessment": "JD specifies no degree requirement; resume lists Bachelor's Degree.",
+      "resume_snippet": "Summary5+ years of professional experience in Manual Testing and Automation Testing of web-based applications with the purpose of assuring that software meets the highest standards of quality. SkillsTesting Tools:Seleniu",
+      "jd_snippet": "Role: Senior Software Engineer Type: Full-Time As a Senior Software Engineer, you'll lead modern tech projects using Java, Docker, and data modeling. What You'll Do: Define product architecture with leadership.Translate "
     }
   ],
   "predict_contract_tests": {
     "1_strong_match_pdf": {
-      "latency_ms": 923.9,
-      "matching_score": 84.3,
+      "latency_ms": 1230.8,
+      "matching_score": 87.3,
       "suitability": "Suitable",
       "matched_skills": [
         "aws",
@@ -266,8 +262,8 @@
       "json_serializable": true
     },
     "2_partial_match": {
-      "latency_ms": 35.8,
-      "matching_score": 65.7,
+      "latency_ms": 48.0,
+      "matching_score": 68.6,
       "suitability": "Partially Suitable",
       "matched_skills": [
         "python"
@@ -281,8 +277,8 @@
       "json_serializable": true
     },
     "3_clear_mismatch": {
-      "latency_ms": 40.3,
-      "matching_score": 30.9,
+      "latency_ms": 67.8,
+      "matching_score": 14.1,
       "suitability": "Unsuitable",
       "matched_skills": [],
       "confirmed_mismatches": [
@@ -293,8 +289,8 @@
       "json_serializable": true
     },
     "4_missing_info_not_mismatch": {
-      "latency_ms": 41.8,
-      "matching_score": 84.3,
+      "latency_ms": 68.4,
+      "matching_score": 97.4,
       "suitability": "Suitable",
       "matched_skills": [
         "aws",
@@ -310,7 +306,7 @@
       "json_serializable": true
     },
     "5_empty_guardrail": {
-      "latency_ms": 0.0,
+      "latency_ms": 0.1,
       "matching_score": 0.0,
       "suitability": "Unsuitable",
       "matched_skills": [],
@@ -321,7 +317,7 @@
       "json_serializable": true
     }
   },
-  "median_inference_latency_ms": 41.0,
-  "process_rss_mb_with_model": 865.8,
+  "median_inference_latency_ms": 68.1,
+  "process_rss_mb_with_model": 895.0,
   "pdf_roundtrip_chars": 154
 }

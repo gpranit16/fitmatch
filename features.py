@@ -10,7 +10,7 @@ import numpy as np
 from fastembed import TextEmbedding
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from extractor import STOPWORDS, analyze_pair, clean_text
+from extractor import STOPWORDS, analyze_pair, clean_text, strip_jd_boilerplate
 
 EMBED_MODEL_NAME = "BAAI/bge-small-en-v1.5"
 
@@ -37,8 +37,8 @@ def _chunk_text(text: str, words_per_chunk: int = 150, stride: int = 125, max_ch
 
 
 def _jd_requirement_chunks(jd_text: str, max_chunks: int = 6) -> list[str]:
-    """Break JD into coherent requirement/responsibility chunks for fine-grained MaxSim alignment."""
-    cleaned = clean_text(jd_text)
+    """Break boilerplate-filtered JD into coherent requirement chunks for MaxSim alignment."""
+    cleaned = strip_jd_boilerplate(jd_text)
     if not cleaned:
         return [""]
     raw_lines = [ln.strip(" -*\t•") for ln in re.split(r"[\n•●]+|(?<=[.!?])\s+", cleaned)]
@@ -112,7 +112,7 @@ class RelationalFeatureBuilder:
         self.feature_names_: list[str] = []
 
     def fit(self, resumes: list[str], jds: list[str]) -> "RelationalFeatureBuilder":
-        corpus = [clean_text(t) for t in (list(resumes) + list(jds))]
+        corpus = [clean_text(r) for r in resumes] + [strip_jd_boilerplate(j) for j in jds]
         self.word_vec.fit(corpus)
         self.char_vec.fit(corpus)
         return self
@@ -126,11 +126,13 @@ class RelationalFeatureBuilder:
         diag_cache: dict[tuple[str, str], dict] | None = None,
     ) -> tuple[np.ndarray, list[dict]]:
         r_clean = [clean_text(r) for r in resumes]
-        j_clean = [clean_text(j) for j in jds]
+        j_clean = [strip_jd_boilerplate(j) for j in jds]
 
         rw = self.word_vec.transform(r_clean)
         jw = self.word_vec.transform(j_clean)
         word_cos = np.asarray(rw.multiply(jw).sum(axis=1)).ravel()
+        word_vocab = self.word_vec.vocabulary_
+        word_idf = self.word_vec.idf_
 
         rc = self.char_vec.transform(r_clean)
         jc = self.char_vec.transform(j_clean)
@@ -139,19 +141,20 @@ class RelationalFeatureBuilder:
         # Semantic chunk-aligned embeddings (computed once per unique text when possible)
         if self.include_semantic:
             if r_emb_cache is None:
-                r_emb_cache = precompute_chunk_embeddings(r_clean, is_jd=False)
+                r_emb_cache = precompute_chunk_embeddings(resumes, is_jd=False)
             if j_emb_cache is None:
-                j_emb_cache = precompute_chunk_embeddings(j_clean, is_jd=True)
+                j_emb_cache = precompute_chunk_embeddings(jds, is_jd=True)
 
         rows: list[list[float]] = []
         diagnostics: list[dict] = []
 
-        for idx, (r_txt, j_txt) in enumerate(zip(r_clean, j_clean)):
-            rh, jh = _text_hash(r_txt), _text_hash(j_txt)
+        for idx, (r_raw, j_raw) in enumerate(zip(resumes, jds)):
+            r_txt, j_txt = r_clean[idx], j_clean[idx]
+            rh, jh = _text_hash(r_raw), _text_hash(j_raw)
             if diag_cache is not None and (rh, jh) in diag_cache:
                 diag = diag_cache[(rh, jh)]
             else:
-                diag = analyze_pair(r_txt, j_txt)
+                diag = analyze_pair(r_raw, j_raw)
                 if diag_cache is not None:
                     diag_cache[(rh, jh)] = diag
             diagnostics.append(diag)
@@ -160,9 +163,17 @@ class RelationalFeatureBuilder:
             r_toks = set(re.findall(r"[a-z0-9+#.]{2,}", r_txt.lower())) - STOPWORDS
             j_toks = set(re.findall(r"[a-z0-9+#.]{2,}", j_txt.lower())) - STOPWORDS
             union_len = len(r_toks | j_toks)
-            inter_len = len(r_toks & j_toks)
+            inter_toks = r_toks & j_toks
+            inter_len = len(inter_toks)
             tok_jaccard = inter_len / union_len if union_len else 0.0
             jd_tok_cov = inter_len / len(j_toks) if j_toks else 0.0
+
+            j_idf_sum = sum(float(word_idf[word_vocab[w]]) for w in j_toks if w in word_vocab)
+            if j_idf_sum > 0:
+                inter_idf_sum = sum(float(word_idf[word_vocab[w]]) for w in inter_toks if w in word_vocab)
+                idf_jd_cov = inter_idf_sum / j_idf_sum
+            else:
+                idf_jd_cov = jd_tok_cov
 
             r_words = len(r_txt.split())
             j_words = len(j_txt.split())
@@ -173,7 +184,10 @@ class RelationalFeatureBuilder:
                 "tfidf_char_cos": float(char_cos[idx]),
                 "token_jaccard": float(tok_jaccard),
                 "jd_token_coverage": float(jd_tok_cov),
+                "idf_jd_coverage": float(idf_jd_cov),
                 "skill_match_ratio": ns["skill_match_ratio"],
+                "core_skill_match_ratio": ns["core_skill_match_ratio"],
+                "core_jd_skills_count": ns["core_jd_skills_count"],
                 "matched_skills_count": ns["matched_skills_count"],
                 "jd_skills_count": ns["jd_skills_count"],
                 "missing_skills_count": ns["missing_skills_count"],
@@ -188,6 +202,8 @@ class RelationalFeatureBuilder:
                 "edu_jd_missing": ns["edu_jd_missing"],
                 "mandatory_req_coverage": ns["mandatory_req_coverage"],
                 "mandatory_req_count": ns["mandatory_req_count"],
+                "action_verb_density": ns["action_verb_density"],
+                "resume_structure_score": ns["resume_structure_score"],
                 "len_ratio_log": len_ratio_log,
             }
 

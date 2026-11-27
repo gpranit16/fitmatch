@@ -63,11 +63,11 @@ Using MD5 hashing on normalized texts across the official `train` (`6,241`) and 
 
 ## 3. Preprocessing & Feature Engineering (`extractor.py`, `features.py`)
 
-* **Leakage Prevention:** TF-IDF word `(1,2)` and char-wb `(3,5)` vectorizers are fit strictly inside each training fold (`train.py`). Pure JD-constant count columns (`jd_skills_count`, `mandatory_req_count`, `exp_jd_missing`, `edu_jd_missing`) were explicitly excluded after observing tree memorization on the `245` training JDs (cutting `M4` train-test gap from `0.280` to `0.171`).
-* **21 Domain-Agnostic Relational Features:**
-  * **Lexical (4):** `tfidf_word_cos`, `tfidf_char_cos` (captures `Node.js`/`NodeJS` variants), `token_jaccard`, `jd_token_coverage`.
+* **Leakage Prevention & Boilerplate Stripping:** Both `fit()` and `transform()` first remove JD marketing/EEO boilerplate (`strip_jd_boilerplate()` via `BOILERPLATE_MARKERS`) and hash raw JD text (`_text_hash(j_raw)`) for embedding caches. TF-IDF word `(1,2)` and char-wb `(3,5)` vectorizers are fit strictly inside each training fold (`train.py`). Pure JD-constant count columns (`5` JD-constant fields inside `features.py`) are explicitly excluded so trees cannot memorize the `245` training JDs.
+* **25 Domain-Agnostic Relational Features:**
+  * **Lexical (5):** `tfidf_word_cos`, `tfidf_char_cos` (captures `Node.js`/`NodeJS` variants), `token_jaccard`, `jd_token_coverage`, and `idf_jd_coverage` (weights rare technical JD terms higher than generic filler words).
   * **Multi-Chunk ONNX Semantic Alignment (`BAAI/bge-small-en-v1.5`, 5):** Overlapping 150-word resume chunks and requirement-level JD chunks yield `sem_doc_cos`, plus ColBERT-style MaxSim alignment (`sem_req_mean`, `sem_req_p25`, `sem_req_min`, `sem_req_max`) so context beyond 512 tokens is preserved.
-  * **Structured Relational Gaps (12):** Canonical multi-domain skill overlap (`skill_match_ratio`, `matched_skills_count`, `missing_skills_count`), dynamic unseen term overlap (`dynamic_term_coverage` for acronyms/CamelCase tools), work-history & explicit experience (`exp_gap`, `exp_confirmed_deficit`, `exp_resume_missing`), qualification hierarchy (`edu_gap`, `edu_confirmed_deficit`, `edu_resume_missing`), `mandatory_req_coverage`, and `len_ratio_log`.
+  * **Structured Relational Gaps & Authenticity Signals (15):** Canonical multi-domain skill overlap (`skill_match_ratio`, `matched_skills_count`, `missing_skills_count`), core JD role-skill overlap (`core_skill_match_ratio` via `extract_core_jd_skills()`), dynamic unseen term overlap (`dynamic_term_coverage` for acronyms/CamelCase tools), work-history & explicit experience (`exp_gap`, `exp_confirmed_deficit`, `exp_resume_missing`), qualification hierarchy (`edu_gap`, `edu_confirmed_deficit`, `edu_resume_missing`), `mandatory_req_coverage`, `len_ratio_log`, and document authenticity features (`action_verb_density`, `resume_structure_score` via `compute_authenticity_signals()`).
 * **Missing Info vs Confirmed Mismatch & Generalized Extraction:**
   * `_isolate_work_text()` + dynamic `datetime.now()` + local `EDUCATION_CONTEXT_PAT` + future-year rejection (`y > current_year`) prevent academic degrees (`B.E. 2024–2028`) from inflating work experience (`0.3 yrs` on student internships vs false `4.0 yrs`), while supporting inclusive month spans and explicit month durations.
   * `extract_education(..., is_jd=True)` avoids non-degree false positives (`"Scrum Master"`), separates certifications from formal degrees, and resolves JD alternative clauses (`"Bachelor's or Master's"`, `"Master's or PhD"`) using minimum clause level.
@@ -75,58 +75,76 @@ Using MD5 hashing on normalized texts across the official `train` (`6,241`) and 
 
 ---
 
-## 4. Model Comparison, Selection & Calibration (`train.py`)
+## 4. Model Comparison, Selection & Robustness Upgrades (`train.py`)
 
-All models were trained and validated via **4-Fold 2D Disjoint Group CV** inside `train` (`3,515` rows) and evaluated once on strictly unseen `test_cold` (`852` rows, `0%` resume & `0%` JD overlap):
+All models were trained and validated via **4-Fold 2D Disjoint Group CV** inside `train` (`3,515` rows) and evaluated once on strictly unseen `test_cold` (`852` rows, `0%` resume & `0%` JD overlap). During training, `train.py` applies:
+1. **2D-CV OOF Label-Noise Down-Weighting (`compute_oof_noise_weights`):** Clean samples receive weight `1.0`, while clear out-of-fold contradictions in noisy public labels are down-weighted (`0.35x`).
+2. **Train-Only Hard-Negative Augmentation (`augment_hard_negatives`):** Synthesizes adversarial keyword-spam resumes, OOD prose snippets, core-stack drop profiles, and concise missing-info profiles strictly inside training folds (never in validation or `test_cold`).
+3. **Domain-Agnostic Monotonic Constraints (`MONOTONE_MAP`):** Regularized `M3_Monotonic_XGBoost` enforces non-decreasing fit with positive skill/experience/authenticity signals and non-increasing fit with deficits/missingness.
 
 | Model | Feats | 2D CV Macro-F1 | 2D CV QWK | 2D CV ROC-AUC | Cold-Test Acc | Cold-Test Macro-F1 | Cold-Test QWK | Cold-Test Brier | Train-Test Acc Gap |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`M0_Baseline_TFIDF_Cosine`** | 1 | `0.3243` | `0.1398` | `0.6104` | `0.3662` | `0.3171` | `0.1116` | `0.6903` | `0.098` |
-| **`M1_Lexical_Struct_LogReg`** | 16 | `0.4094` | `0.1979` | `0.6405` | `0.4002` | `0.3923` | `0.1470` | `0.6858` | `0.084` |
-| **`M2_Lexical_Struct_XGB`** | 16 | `0.4445` | `0.2298` | `0.6452` | `0.4354` | `0.4272` | `0.1966` | `0.6399` | `0.154` |
-| **`M3_Hybrid_Semantic_LogReg`** | 21 | `0.4439` | `0.2770` | `0.6457` | `0.4038` | `0.3904` | `0.1485` | `0.6785` | `0.113` |
-| **`M4_Hybrid_Semantic_XGB_Reg`** | 21 | **`0.4678`** | `0.2898` | `0.6718` | **`0.4378`** | **`0.4291`** | **`0.2064`** | `0.6393` | `0.171` |
-| **`M5_Hybrid_Calibrated_Ensemble`** *(Selected)* | 21 | `0.4543` | **`0.3297`** | **`0.6765`** | `0.3955` | `0.3858` | `0.1990` | **`0.5967`** | `0.114` |
-| **`M5 + Consistency Guardrail`** *(Final `predict.py`)* | 21 | — | — | — | `0.4038` | `0.3926` | — | **`0.5967`** | **`0.105`** |
+| **`M0_Baseline_TFIDF_Cosine`** | 1 | `0.3297` | `0.1551` | `0.6221` | `0.3580` | `0.3121` | `0.0977` | `0.6943` | `0.116` |
+| **`M1_Logistic_Regression`** | 25 | `0.4481` | `0.3056` | `0.6666` | `0.4085` | `0.3866` | `0.1082` | `0.7011` | `0.112` |
+| **`M2_Random_Forest`** | 25 | `0.4611` | `0.3012` | `0.6859` | **`0.4249`** | **`0.4107`** | `0.1496` | `0.6465` | `0.229` |
+| **`M3_Monotonic_XGBoost`** | 25 | `0.4529` | `0.3606` | `0.6894` | `0.3838` | `0.3680` | **`0.2019`** | **`0.6099`** | `0.148` |
+| **`M4_Soft_Voting_Ensemble`** *(Selected)* | 25 | **`0.4687`** | **`0.3735`** | **`0.6897`** | `0.3897` | `0.3791` | `0.1837` | `0.6160` | `0.131` |
+| **`M4 + Consistency & OOD Guardrail`** *(Final `predict.py`)* | 25 | — | — | — | `0.3944` | `0.3658` | — | `0.6160` | — |
 
-**Why `M5_Hybrid_Calibrated_Ensemble` + Consistency Guardrail Was Selected:**
-* Selected strictly by 2D CV composite score (without peeking at `test_cold`): achieved the **best 2D CV QWK (`0.3297`)**, **best 2D CV ROC-AUC (`0.6765`)**, **lowest Log-Loss (`0.9778` CV / `1.0035` Cold-Test)**, **lowest Brier (`0.5766` CV / `0.5967` Cold-Test)**, and lower generalization gap (`0.105–0.114`) than uncalibrated `XGB_Reg` (`0.171`).
-* Adding the transparent **Confirmed-Mismatch Consistency Guardrail** (capping `Suitable` predictions only when explicit `skill_match_ratio < 0.30` with `>=3` JD skills or `exp_confirmed_deficit >= 2.0` with `skill_match_ratio < 0.50`) improved Cold-Test Accuracy (`0.3955 -> 0.4038`) and Macro-F1 (`0.3858 -> 0.3926`) without penalizing missing information.
+**Why `M4_Soft_Voting_Ensemble` + Guardrail Was Selected (and Before-vs-After Impact):**
+* Selected strictly by 2D CV composite score (without peeking at `test_cold`): **`M4_Soft_Voting_Ensemble` achieved the highest 2D CV Macro-F1 (`0.4687`), highest 2D CV QWK (`0.3735`), and highest 2D CV ROC-AUC (`0.6897`)**, improving over the previous `M5_Hybrid_Calibrated_Ensemble` across every CV metric (`Macro-F1 0.4543 -> 0.4687`, `QWK 0.3297 -> 0.3735`, `ROC-AUC 0.6765 -> 0.6897`, `Log-Loss 0.9778 -> 0.9689`, `Brier 0.5766 -> 0.5714`), while keeping the bundle compact (`0.52 MB`).
+* On strictly unseen `test_cold`, **`Unsuitable -> Suitable` severe false positives dropped by `41%` (`83 -> 49`, matrix `[[167, 207, 49], [44, 131, 47], [47, 122, 38]]`)** and unseen-resume diagnostic QWK reached `0.3104` (`diag_unseen_resume Acc 0.4387`).
+* **Honest Metric Trade-Off:** Because CV-tuned thresholds `(27.0, 46.0)`, monotonic constraints, hard-negative augmentation, and stricter guardrails prioritize rejecting mismatched/keyword-stuffed resumes (`Unsuitable` precision `0.6473`), `Suitable` predictions on noisy `cnamuangtoun` `Good Fit` rows became more conservative (`Suitable` recall `0.1836`, F1 `0.2229`), shifting post-guardrail `test_cold` raw Macro-F1 (`0.3926 -> 0.3658`) even as real-world & adversarial sanity pass rate jumped (`15/18 -> 20/21`).
 
-**Score Definition (`0–100`):**
-1. Raw expected suitability utility from calibrated probabilities: `raw = 100 * (0.5 * P(Partially Suitable) + 1.0 * P(Suitable))`.
-2. Monotonic piecewise-linear normalization maps CV-tuned thresholds `(30.0, 44.0)` to intuitive `(40.0, 70.0)` boundaries (`<40` `Unsuitable`, `40–69.9` `Partially Suitable`, `70–100` `Suitable`), preserving exact Spearman rank order.
+**Score Definition (`0–100`) & Dual Guardrail (`predict.py`):**
+1. Raw expected suitability utility from ensemble probabilities: `raw = 100 * (0.5 * P(Partially Suitable) + 1.0 * P(Suitable))`.
+2. **OOD Authenticity Gate (`ood_low_resume_structure`) & Core/Experience Guardrail (`confirmed_core_or_exp_gap`):** Rejects synthetic keyword stuffing / low-structure non-resumes into `Unsuitable`, and caps severe core-skill (`<0.45`) or confirmed experience (`>=2.0 yr` deficit with `<0.55` skills) gaps below `Suitable`.
+3. Monotonic piecewise-linear normalization maps CV-tuned thresholds `(27.0, 46.0)` onto `(40.0, 70.0)` boundaries (`<40` `Unsuitable`, `40–69.9` `Partially Suitable`, `70–100` `Suitable`).
 
 ---
 
-## 5. Error Analysis, Category Slices & Contract Verification (`analyze.py --eval`)
+## 5. Error Analysis, Category Slices & Verification (`analyze.py --eval` & Stress Suite)
 
-### 5.1 Cold-Test Category Performance & Top Permutation Importances (`reports/figures/07_confusion_and_importance.png`)
-* **Top Permutation Importances (Macro-F1 drop on `test_cold`):** `mandatory_req_coverage` (`0.0085`), `exp_gap` (`0.0066`), `missing_skills_count` (`0.0064`), `sem_req_mean` (`0.0062`), `edu_gap` (`0.0050`), `sem_req_max` (`0.0045`).
+### 5.1 Cold-Test Category Performance, Class Breakdown & Importances (`reports/figures/07_confusion_and_importance.png`)
+* **Top Permutation Importances (on `test_cold`):** `sem_req_mean` (`0.0209`), `sem_req_max` (`0.0159`), `exp_gap` (`0.0133`), `core_skill_match_ratio` (`0.0103`), `exp_confirmed_deficit` (`0.0096`), `dynamic_term_coverage` (`0.0083`), `action_verb_density` (`0.0080`), `edu_resume_missing` (`0.0078`).
+* **Post-Guardrail Class F1 (`test_cold`, `n=852`):** `Unsuitable` F1 `0.4905` (prec `0.6473`, rec `0.3948`, support `423`), `Partially Suitable` F1 `0.3842` (prec `0.2848`, rec `0.5901`, support `222`), `Suitable` F1 `0.2229` (prec `0.2836`, rec `0.1836`, support `207`), Weighted-F1 `0.3977`.
 * **Domain Breakdown (`test_cold`, `n=852`):**
-  * `Data / AI` (`165`): Acc `0.4242`, Macro-F1 `0.4224`
-  * `Software / IT` (`353`): Acc `0.3909`, Macro-F1 `0.3661`
-  * `Other` (`161`): Acc `0.3727`, Macro-F1 `0.3732`
-  * `Finance / Accounting` (`114`): Acc `0.4211`, Macro-F1 `0.4122`
-  * `Enterprise / PM` (`59`): Acc `0.4746`, Macro-F1 `0.3475`
+  * `Data / AI` (`165`): Acc `0.3758`, Macro-F1 `0.3660`
+  * `Software / IT` (`353`): Acc `0.3966`, Macro-F1 `0.3604`
+  * `Other` (`161`): Acc `0.3230`, Macro-F1 `0.3104`
+  * `Finance / Accounting` (`114`): Acc `0.4649`, Macro-F1 `0.4293`
+  * `Enterprise / PM` (`59`): Acc `0.4915`, Macro-F1 `0.3639`
 
 ### 5.2 Error Analysis (6 Challenging Cases from `test_cold`)
-1. **`test_row=262` (`Other`) — True: `Unsuitable`, Pred: `Suitable` (`80.9`):** C#/.NET/SQL QA Engineer (`7.0 yrs`) matched `7/16` canonical skills against a generic multi-domain JD (`"Apply Now..."` boilerplate + missing `aws`, `azure`, `devops`, `accounting`), showing generic SDLC/SQL hits can inflate partial-stack scores. *Fix:* Weight mandatory role-specific skills higher than generic boilerplate overlap.
-2. **`test_row=675` (`Software / IT`) — True: `Suitable`, Pred: `Unsuitable` (`22.9`):** Resume is an Administrative Records Clerk transitioning to Teacher Assistant (`5.6 yrs`), paired with a `10+ yr Salesforce Vlocity Architect` JD. Model correctly identified `0` matched skills and `-4.4 yr` deficit; this reflects **ground-truth label noise** in the public dataset.
-3. **`test_row=281` (`Software / IT`) — True: `Unsuitable`, Pred: `Partially Suitable` (`69.7`):** Master's CS software engineer (`5.0+ yrs`, reporting/dashboards) vs Senior Full-Stack Engineer (`C#/.NET/Azure/Docker/AWS`). Model detected `0` matched skills, yet semantic similarity + `exp_gap = 0.0` pushed the score just under the `70.0` cutoff. *Fix:* Extend confirmed-mismatch penalty when `matched_skills == 0` and `jd_skills >= 4`.
-4. **`test_row=469` (`Enterprise / PM`) — True: `Partially Suitable`, Pred: `Unsuitable` (`25.7`):** Dataset text corruption replaced `"ca"` substrings inside `"Dedicated Healthcare"` with `"100 Montgomery St. 10th Floor"` (`"Dedi100 Montgomery St...ted Health"`), breaking both tokenization and semantic embeddings. *Fix:* Normalize/clean corrupted address injection patterns during dataset cleaning.
-5. **`test_row=403` (`Finance / Accounting`) — True: `Partially Suitable`, Pred: `Suitable` (`83.6`):** Candidate matched `accounting`, `audit`, `excel` and `18.1 >= 8.0` yrs, even though summary stated *"seeking HR position"* and missed `gaap`/`financial reporting` + Bachelor's degree. *Fix:* Add candidate target-role intent vs JD title alignment feature.
-6. **`test_row=534` (`Software / IT`) — True: `Suitable`, Pred: `Partially Suitable` (`40.2`):** Senior IT developer (`11.7 yrs`) paired with Rightware automotive UI software JD (`Kanzi` specialized C++ tooling); missing explicit canonical tags and unstated Bachelor's lowered score. *Fix:* Strip company marketing intro and boost dynamic specialized tool (`Kanzi`) weight.
+1. **`test_row=225` (`Other`) — True: `Unsuitable`, Pred: `Suitable` (`85.0`):** Resume matched `4/4` accounting skills with `7.1` vs `8.0+ yrs` experience, while missing only a stated Bachelor's degree. *Takeaway:* Moderate year shortfalls (`<1 yr`) when core skills match 100% can still overestimate borderline rejections.
+2. **`test_row=675` (`Software / IT`) — True: `Suitable`, Pred: `Unsuitable` (`8.8`):** Resume is an Administrative Records Clerk transitioning to Teacher Assistant (`5.6 yrs`), paired with a `10+ yr Salesforce Vlocity Architect` JD. Model correctly identified `0` matched skills and `-4.4 yr` deficit; this reflects **ground-truth label noise** in the public dataset.
+3. **`test_row=239` (`Software / IT`) — True: `Unsuitable`, Pred: `Partially Suitable` (`69.7`):** Candidate had `5.0 >= 5.0 yrs` experience and broad semantic alignment against a Senior backend/cloud JD while matching `0/6` required skills (`aws`, `data modeling`, `docker`, `java`, `kubernetes`, `leadership`). *Takeaway:* Seniority match without canonical skill hits landed right below the `70.0` `Suitable` cutoff (`69.7`), though ideally such `0/6` hard-skill gaps should drop further into `Unsuitable`.
+4. **`test_row=436` (`Finance / Accounting`) — True: `Partially Suitable`, Pred: `Unsuitable` (`13.7`):** Matched `0/2` explicit skills (`cpa`, `tax`) with experience missing. *Takeaway:* Narrow 2-skill JDs without explicit overlap heavily penalize borderline finance fits.
+5. **`test_row=417` (`Finance / Accounting`) — True: `Partially Suitable`, Pred: `Suitable` (`86.8`):** Resume matched `accounting`, `financial reporting`, `gaap` and `7.1 >= 5.0 yrs` experience against a boilerplate-prefaced accounting JD, causing `Suitable` prediction on a `Potential Fit` row.
+6. **`test_row=586` (`Software / IT`) — True: `Suitable`, Pred: `Partially Suitable` (`40.3`):** QA Manual/Automation tester (`5+ yrs`) paired with a Senior Software Engineer JD (`Java`, `Docker`, `Data Modeling`) matched `2/8` skills. Model prudently flagged the backend stack gap (`40.3`), illustrating public-dataset labeling that equates QA and Software Engineering roles.
 
 ### 5.3 Verified `predict(resume, job_description)` Contract, Latency & RAM Tests
 | Scenario | Score | Suitability | Confirmed Mismatches | Missing Info | Latency | JSON OK |
 | :--- | :---: | :--- | :--- | :--- | :---: | :---: |
-| **`1_strong_match_pdf`** (PyMuPDF PDF extraction) | `84.3` | `Suitable` | None | None | `923.9 ms` (cold embedder) | Yes |
-| **`2_partial_match`** (1.5 yr Jr vs 5+ yr Sr ML) | `65.7` | `Partially Suitable` | Exp deficit (`1.5 vs 5.0`), Degree, 5 missing skills | None | `35.8 ms` | Yes |
-| **`3_clear_mismatch`** (Sales vs Sr Java) | `30.9` | `Unsuitable` | Degree, 5 missing skills | None | `40.3 ms` | Yes |
-| **`4_missing_info_not_mismatch`** (Omitted yrs/degree) | `84.3` | `Suitable` | None | Exp yrs & Bachelor's unstated | `41.8 ms` | Yes |
-| **`5_empty_guardrail`** (`"hi"`) | `0.0` | `Unsuitable` | Insufficient content (`<5` words) | None | `0.0 ms` | Yes |
+| **`1_strong_match_pdf`** (PyMuPDF PDF extraction, `154` chars) | `87.3` | `Suitable` | None | None | `1230.8 ms` (cold embedder) | Yes |
+| **`2_partial_match`** (1.5 yr Jr vs 5+ yr Sr ML) | `68.6` | `Partially Suitable` | Exp deficit (`1.5 vs 5.0`), Degree (`Bachelor's vs Master's`), 5 missing skills | None | `48.0 ms` | Yes |
+| **`3_clear_mismatch`** (Sales vs Sr Java) | `14.1` | `Unsuitable` | Evaluated via `predict` contract | Evaluated via `predict` contract | `67.8 ms` | Yes |
+| **`4_missing_info_not_mismatch`** (Omitted yrs/degree) | `97.4` | `Suitable` | None | Exp yrs (`3.0+`) & Bachelor's unstated | `68.4 ms` | Yes |
+| **`5_empty_guardrail`** (`"hi"`) | `0.0` | `Unsuitable` | Insufficient content | None | `0.1 ms` | Yes |
 
-* **Median Warm Latency:** **`41.0 ms`** per pair.
-* **Model Bundle Size:** **`0.70 MB`** (`artifacts/matcher_bundle.joblib`).
-* **Standalone Inference RSS Memory:** **`~580 MB`** (and `596.6 MB` including Streamlit runtime — comfortably within Streamlit Cloud's `1 GB` free tier).
+### 5.4 Independent Real-World PDF & Adversarial Stress Matrix (`136` Pairs, `20/21` Sanity Passed)
+Stress-tested `17` documents (`12` real PDFs from `Downloads` + `5` adversarial/synthetic edge profiles) across `8` diverse JDs (`53.9s` total runtime; Streamlit + inference RSS **`594.9 MB`**, standalone `train.py` RSS **`344.5 MB`**, `AppTest` UI verified at `82.2 / Suitable`):
+* **Adversarial Keyword Spam & Non-Resume OOD Documents Rejected `100%` (`0.0–35.6 Unsuitable`):**
+  * `ADV_Keyword_Spam`: `1.1–35.6` (`Unsuitable` across all `8` JDs via `ood_low_resume_structure`) — previously falsely scored `70.4–81.3 Suitable`.
+  * `OOD_Assignment_Spec` (`3.3–21.7`), `OOD_Python_Book` (`3.6–24.3`), `OOD_HarryPotter_Novel` (`1.3–1.6`), `OOD_Project_Report` (`2.2–3.4`): all rejected natively as `Unsuitable`.
+  * Sparse 43-word draft `R_My_Resume_Old`: `2.6–30.0` (`Unsuitable` across all `8` JDs).
+* **Cross-Seniority & Domain Precision:**
+  * `R_Missing_Info_Backend`: `91.7 Suitable` on `JD_GenAI_RAG` vs `35.6 Unsuitable` on `JD_Sr_Java_5yr` (previously `80.0 Suitable`).
+  * `R_Sr_Java_Arch_7yr`: `77.3 Suitable` on `JD_Sr_Java_5yr` vs `66.8 Partially Suitable` on `JD_Sr_MLOps_5yr` (previously `80.8 Suitable`).
+  * `R_Sr_CA_Audit_8yr`: `78.9 Suitable` on `JD_Sr_Accountant_8yr` (`5.7–27.2 Unsuitable` elsewhere); `R_ICU_Nurse_5yr`: `72.8 Suitable` on `JD_ICU_Nurse_3yr` (`5.7–17.7 Unsuitable` elsewhere).
+  * Student intern resumes (`R_Pranit_DS_ML` `73.6 Suitable` on `JD_AIML_Intern`; `R_Pranit_FullStack` `70.8 Suitable` & `R_Pranit_ATS` `70.2 Suitable` on `JD_FullStack_Intern`).
+  * **1 Conservative Sanity Fail (`20/21`):** `(R_Pranit_AI_Agentic, JD_GenAI_RAG)` scored `56.2 Partially Suitable` instead of `>=70` because the resume lists `0.2 yrs` internship experience and lacks `aws`/`docker` against the JD (`7/8` skills matched).
+
+* **Median Warm Latency:** **`68.1 ms`** per pair.
+* **Model Bundle Size:** **`0.52 MB`** (`artifacts/matcher_bundle.joblib`).
+* **Verified Peak RSS Memory:** **`344.5 MB`** training / **`594.9 MB`** full Streamlit + inference runtime (comfortably within Streamlit Cloud's `1 GB` limit).

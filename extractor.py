@@ -151,6 +151,94 @@ SECTION_HEADERS = {
 }
 
 
+ACTION_VERBS = {
+    "achieved", "administered", "analyzed", "architected", "automated", "built", "collaborated",
+    "conducted", "configured", "contributed", "coordinated", "created", "delivered", "deployed",
+    "designed", "developed", "diagnosed", "directed", "engineered", "established", "evaluated",
+    "executed", "facilitated", "implemented", "improved", "integrated", "launched", "led",
+    "maintained", "managed", "mentored", "migrated", "modeled", "monitored", "optimized",
+    "orchestrated", "oversaw", "performed", "prepared", "processed", "produced", "programmed",
+    "reduced", "refactored", "researched", "resolved", "scaled", "spearheaded", "streamlined",
+    "supervised", "supported", "tested", "trained", "transformed", "troubleshot", "validated",
+    "worked", "working",
+}
+
+BOILERPLATE_MARKERS = (
+    "equal opportunity employer", "eoe", "eeoc", "affirmative action", "without regard to race",
+    "sexual orientation", "gender identity", "veteran status", "disability status",
+    "benefits include", "401(k)", "health insurance", "dental", "vision", "paid time off",
+    "about us", "about the company", "who we are", "founded in", "our mission", "apply now",
+    "privacy policy", "reasonable accommodation",
+)
+
+
+def strip_jd_boilerplate(jd_text: str) -> str:
+    """Drop corporate intro/EEO/benefits fluff when substantive role lines exist."""
+    t = clean_text(jd_text)
+    if not t:
+        return ""
+    blocks = [b.strip() for b in re.split(r"\n+", t) if b.strip()]
+    kept = [
+        b for b in blocks
+        if not (len(b.split()) >= 12 and any(m in b.lower() for m in BOILERPLATE_MARKERS))
+    ]
+    joined = "\n".join(kept).strip()
+    return joined if len(joined.split()) >= 35 else t
+
+
+def extract_core_jd_skills(jd_text: str) -> list[str]:
+    """Extract skills from JD title, opening lines, and mandatory/required statements."""
+    t = strip_jd_boilerplate(jd_text)
+    if not t:
+        return []
+    lines = [ln.strip() for ln in re.split(r"[\n•●▪]+|(?<=[.!?])\s+", t) if ln.strip()]
+    core_markers = ("role:", "title:", "position:", "must", "require", "mandatory", "minimum", "essential", "looking for", "seeking", "core")
+    core_segs = []
+    for i, ln in enumerate(lines):
+        if i < 2 or any(m in ln.lower() for m in core_markers):
+            core_segs.append(ln)
+    core_text = "\n".join(core_segs) if core_segs else t
+    return extract_skills(core_text)
+
+
+def compute_authenticity_signals(resume_text: str) -> dict:
+    """Compute domain-agnostic resume structure and prose-vs-spam authenticity signals."""
+    t = clean_text(resume_text)
+    if not t:
+        return {"action_verb_density": 0.0, "resume_structure_score": 0.0, "has_work_cue": False, "has_edu_cue": False}
+
+    words = re.findall(r"[a-z]+", t.lower())
+    n_words = max(len(words), 1)
+    verb_hits = sum(1 for w in words if w in ACTION_VERBS)
+    action_verb_density = round(min(verb_hits / n_words, 0.25), 5)
+
+    low = t.lower()
+    has_exp_cue = bool(
+        re.search(r"\b(?:experience|employment|internship|worked|career|work\s+history)\b", low)
+        or re.search(r"\b(?:19|20)\d{2}\s*(?:-|to|–|—)\s*(?:present|current|now|(?:19|20)\d{2})\b", low)
+        or re.search(r"\b\d{1,2}\+?\s*(?:years?|yrs?)\b", low)
+    )
+    has_edu_cue = bool(
+        EDUCATION_CONTEXT_PAT.search(low)
+        or re.search(r"\b(?:education|academic|qualifications)\b", low)
+    )
+    has_section_cue = bool(
+        re.search(r"\b(?:summary|profile|objective|skills|projects|highlights|achievements|certifications|responsibilities)\b", low)
+    )
+    has_candidate_cue = bool(
+        re.search(r"[@]|linkedin|github|portfolio|\+?\d[\d\-\s]{7,}\d", low)
+        or verb_hits >= 3
+    )
+
+    score = 0.25 * int(has_exp_cue) + 0.25 * int(has_edu_cue) + 0.25 * int(has_section_cue) + 0.25 * int(has_candidate_cue)
+    return {
+        "action_verb_density": float(action_verb_density),
+        "resume_structure_score": float(round(score, 2)),
+        "has_work_cue": has_exp_cue,
+        "has_edu_cue": has_edu_cue,
+    }
+
+
 def extract_text_from_pdf(source: bytes | str | Path) -> str:
     """Extract plain text from PDF bytes or file path using PyMuPDF with pypdf fallback."""
     raw_bytes = Path(source).read_bytes() if isinstance(source, (str, Path)) else source
@@ -428,8 +516,16 @@ def analyze_pair(resume_text: str, jd_text: str) -> dict:
 
     res_skills = set(extract_skills(res_clean))
     jd_skills = set(extract_skills(jd_clean))
+    core_jd_skills = set(extract_core_jd_skills(jd_clean))
     matched_skills = sorted(res_skills & jd_skills)
     missing_skills = sorted(jd_skills - res_skills)
+    matched_core_skills = sorted(res_skills & core_jd_skills)
+    core_skill_match_ratio = (
+        len(matched_core_skills) / len(core_jd_skills)
+        if core_jd_skills
+        else len(matched_skills) / max(len(jd_skills), 1)
+    )
+    auth = compute_authenticity_signals(res_clean)
 
     jd_dyn = extract_dynamic_terms(jd_clean)
     res_low = res_clean.lower()
@@ -507,7 +603,10 @@ def analyze_pair(resume_text: str, jd_text: str) -> dict:
         "matched_skills": matched_skills,
         "missing_skills": missing_skills,
         "jd_skills": sorted(jd_skills),
+        "core_jd_skills": sorted(core_jd_skills),
+        "matched_core_skills": matched_core_skills,
         "resume_skills": sorted(res_skills),
+        "authenticity": auth,
         "dynamic_terms_jd": jd_dyn,
         "dynamic_terms_matched": dyn_hits,
         "mandatory_lines": mandatory_lines,
@@ -530,6 +629,8 @@ def analyze_pair(resume_text: str, jd_text: str) -> dict:
         "missing_information": missing_information,
         "numeric_signals": {
             "skill_match_ratio": len(matched_skills) / max(len(jd_skills), 1),
+            "core_skill_match_ratio": float(core_skill_match_ratio),
+            "core_jd_skills_count": float(len(core_jd_skills)),
             "matched_skills_count": float(len(matched_skills)),
             "jd_skills_count": float(len(jd_skills)),
             "missing_skills_count": float(len(missing_skills)),
@@ -544,5 +645,7 @@ def analyze_pair(resume_text: str, jd_text: str) -> dict:
             "edu_jd_missing": float(edu_jd_missing),
             "mandatory_req_coverage": req_covered / max(len(mandatory_lines), 1),
             "mandatory_req_count": float(len(mandatory_lines)),
+            "action_verb_density": auth["action_verb_density"],
+            "resume_structure_score": auth["resume_structure_score"],
         },
     }

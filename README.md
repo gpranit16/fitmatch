@@ -10,10 +10,10 @@ An end-to-end, reproducible Machine Learning system that evaluates candidate–j
 ## Key Highlights & Architecture
 
 * **Leakage-Free Engineering:** Audited [`cnamuangtoun/resume-job-description-fit`](https://huggingface.co/datasets/cnamuangtoun/resume-job-description-fit) (`8,000` pairs -> `7,987` deduplicated) and uncovered **`99.94%` (`1,758/1,759`) resume overlap leakage** in the official split. Built a strict **70/30 2D Bipartite Block Split** (`train = 3,515`, `test_cold = 852` with `0%` resume & `0%` JD overlap) plus 4-fold 2D group CV.
-* **Domain-Agnostic Relational Features (`21` features):** Combines multi-chunk ONNX semantic similarity (`sem_doc_cos`, requirement-level MaxSim `sem_req_mean/p25/min/max`), lexical TF-IDF word & char n-grams, canonical multi-domain skills, dynamic unseen technical term overlap, and explicit experience/education gaps.
-* **Genuine ML + Calibration (`M5_Hybrid_Calibrated_Ensemble`):** Compares 6 progressive pipelines (Baseline TF-IDF Cosine -> Lexical/Structured LogReg -> XGBoost -> Hybrid Semantic LogReg -> Regularized Semantic XGBoost -> Calibrated Soft-Voting Ensemble + Confirmed-Mismatch Consistency Guardrail).
+* **Domain-Agnostic Relational Features (`25` features):** Combines boilerplate-stripped multi-chunk ONNX semantic similarity (`sem_doc_cos`, requirement-level MaxSim `sem_req_mean/p25/min/max`), lexical TF-IDF word & char n-grams + `idf_jd_coverage`, canonical + core JD role skills (`core_skill_match_ratio`), dynamic unseen technical terms, explicit experience/education gaps, and document authenticity signals (`action_verb_density`, `resume_structure_score`).
+* **Genuine ML + Monotonic & Adversarial Robustness (`M4_Soft_Voting_Ensemble`):** Compares 5 pipelines (`M0` Baseline TF-IDF Cosine, `M1` Logistic Regression, `M2` Random Forest, `M3` Monotonic XGBoost, `M4` Soft-Voting Ensemble) trained with 2D-CV OOF label-noise down-weighting (`0.35x`) and train-only hard-negative augmentation, paired with OOD & Confirmed-Mismatch Consistency Guardrails (`2D CV QWK 0.3735`, `ROC-AUC 0.6897`, `20/21` real-PDF & adversarial stress checks).
 * **Missing Information vs Confirmed Mismatch:** Explicitly distinguishes unstated fields (e.g., resume omits duration/degree) from confirmed contradictions (`1.5 yrs` vs `5+ yrs`, `Bachelor's` vs `Master's`).
-* **Zero Paid APIs & Lightweight Deployment:** Runs locally or on Streamlit Community Cloud using `fastembed` ONNX (`~597 MB` total Streamlit RSS, `~41 ms` warm prediction latency, `0.70 MB` model bundle, zero PyTorch runtime dependency).
+* **Zero Paid APIs & Lightweight Deployment:** Runs locally or on Streamlit Community Cloud using `fastembed` ONNX (`594.9 MB` total Streamlit RSS, `68.1 ms` warm prediction latency, `0.52 MB` model bundle, zero PyTorch runtime dependency).
 
 ---
 
@@ -23,11 +23,11 @@ An end-to-end, reproducible Machine Learning system that evaluates candidate–j
 | :--- | :--- |
 | [`predict.py`](predict.py) | Mandatory callable `predict(resume, job_description)` returning a JSON-serializable dictionary |
 | [`app.py`](app.py) | Streamlit UI supporting PDF resume upload (`PyMuPDF`/`pypdf`) or plain text + JD input |
-| [`extractor.py`](extractor.py) | PDF extraction, cleaning, multi-domain & unseen skill matching, years/degree/requirement parsing |
-| [`features.py`](features.py) | Leakage-free TF-IDF + multi-chunk ONNX semantic + structured relational feature builder |
-| [`train.py`](train.py) | Leakage proof, 4-fold 2D group CV across 6 models, threshold tuning, saves `artifacts/matcher_bundle.joblib` |
+| [`extractor.py`](extractor.py) | PDF extraction, JD boilerplate stripping, multi-domain/core/unseen skill matching, authenticity signals, years/degree/requirement parsing |
+| [`features.py`](features.py) | Leakage-free TF-IDF + IDF coverage + multi-chunk ONNX semantic + structured relational feature builder (`25` features) |
+| [`train.py`](train.py) | Leakage proof, OOF noise weighting, hard-negative augmentation, 4-fold 2D group CV across 5 models, threshold tuning, saves `artifacts/matcher_bundle.joblib` |
 | [`analyze.py`](analyze.py) | Reproducible EDA (`--eda`) and error analysis / contract tests (`--eval`) |
-| [`reports/REPORT.md`](reports/REPORT.md) | Complete methodology, 6 EDA findings, model comparison tables, 6 error analysis cases & plots |
+| [`reports/REPORT.md`](reports/REPORT.md) | Complete methodology, 6 EDA findings, Before-vs-After model comparison, 6 error analysis cases & `136-pair` stress results |
 | [`CRITICAL_THINKING.md`](CRITICAL_THINKING.md) | Evidence-backed answers to all 6 Section-4 questions |
 | [`Dockerfile`](Dockerfile) | Ready-to-run non-root Hugging Face Spaces container (`port 7860`) |
 
@@ -44,7 +44,7 @@ streamlit run app.py
 ```
 
 ### Reproducing Training & Analysis from Scratch
-Pre-trained weights (`artifacts/matcher_bundle.joblib`, `0.70 MB`) are included for instant inference. To reproduce all datasets, plots, and model training from scratch:
+Pre-trained weights (`artifacts/matcher_bundle.joblib`, `0.52 MB`) are included for instant inference. To reproduce all datasets, plots, and model training from scratch:
 ```bash
 pip install -r requirements-dev.txt
 python analyze.py --eda
@@ -66,10 +66,10 @@ result = predict(
 ```
 
 ### Matching Score Meaning (`0–100`)
-1. The calibrated classifier outputs ordinal probabilities `[P(Unsuitable), P(Partially Suitable), P(Suitable)]`.
+1. The soft-voting ensemble outputs ordinal probabilities `[P(Unsuitable), P(Partially Suitable), P(Suitable)]`.
 2. Expected utility score: `raw_score = 100 * (0.5 * P(Partially Suitable) + 1.0 * P(Suitable))`.
-3. When explicit confirmed mismatches occur (`<30%` match across `>=3` JD skills, or `>=2.0` yr experience shortfall with `<50%` skills), a transparent consistency guardrail caps `raw_score` below the `Suitable` boundary.
-4. Monotonic piecewise-linear normalization maps the CV-tuned cutoffs `(30.0, 44.0)` onto standard thresholds:
+3. **OOD & Consistency Guardrails (`predict.py`):** Rejects unstructured keyword-stuffing / non-resume documents (`ood_low_resume_structure`) and caps explicit severe skill, core-skill (`<0.45`), or confirmed experience deficits (`>=2.0 yrs` with `<0.55` skills) below `Suitable` (`confirmed_core_or_exp_gap`).
+4. Monotonic piecewise-linear normalization maps the CV-tuned cutoffs `(27.0, 46.0)` onto standard thresholds:
    * **`70.0 – 100.0`** -> `Suitable`
    * **`40.0 – 69.9`** -> `Partially Suitable`
    * **`0.0 – 39.9`** -> `Unsuitable`
@@ -84,9 +84,9 @@ result = predict(
 * `cnamuangtoun/resume-job-description-fit` (`No Fit`, `Potential Fit`, `Good Fit`) maps ordinally to CampusPe's (`Unsuitable`, `Partially Suitable`, `Suitable`).
 
 ### Limitations
-1. **Noisy Training Labels:** Raw dataset labels exhibit seniority/domain noise between `Potential Fit` and `Good Fit`, bounding cold-start Macro-F1 (`0.3926` calibrated ensemble with guardrail; `0.4291` regularized XGBoost; `0.6765` CV ROC-AUC).
-2. **Heuristic Field Parsing:** Career-pivot statements (e.g., *"seeking HR role"* inside a finance resume) or part-time student jobs spanning multiple years can mislead regex duration/intent extraction.
-3. **JD Boilerplate Dilution:** Long company-overview/EEO sections can dilute document-level semantic similarity unless filtered.
+1. **Noisy Training Labels:** Raw dataset labels exhibit seniority/domain noise between `Potential Fit` and `Good Fit`, bounding cold-start Macro-F1 (`0.3658` post-guardrail / `0.3791` raw `M4` / `0.4107` `RandomForest` vs `0.4687` 2D CV Macro-F1 and `0.6897` CV ROC-AUC) while stricter guardrails trade recall on noisy `Good Fit` labels for `-41%` fewer `Unsuitable -> Suitable` false positives.
+2. **Heuristic Field Parsing:** Complex career-pivot narratives or non-standard degree formats can still challenge regex extraction.
+3. **Single-Stage Bi-Encoder Within 1 GB RAM:** Avoiding a 2nd Cross-Encoder keeps Streamlit Cloud RSS at `594.9 MB`, trading off heavy token-level cross-attention.
 
 *(Detailed experimental evidence and mitigations are documented in [`CRITICAL_THINKING.md`](CRITICAL_THINKING.md) and [`reports/REPORT.md`](reports/REPORT.md).)*
 

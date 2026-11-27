@@ -26,7 +26,7 @@ def _load_bundle() -> dict:
 
 
 def _normalize_score(raw_score: float, t_low: float, t_high: float) -> float:
-    """Monotonically map raw calibrated utility (0..100) so cutoffs align with (40, 70)."""
+    """Monotonically map raw expected utility (0..100) so cutoffs align with (40, 70)."""
     if raw_score <= t_low:
         norm = (raw_score / max(t_low, 1e-6)) * 40.0
     elif raw_score <= t_high:
@@ -36,14 +36,38 @@ def _normalize_score(raw_score: float, t_low: float, t_high: float) -> float:
     return round(float(np.clip(norm, 0.0, 100.0)), 1)
 
 
-def apply_consistency_guardrail(raw_score: float, diag: dict, t_high: float) -> tuple[float, bool]:
-    """Cap raw score below Suitable when explicit confirmed skill/experience deficits exist."""
+def apply_consistency_guardrail(
+    raw_score: float,
+    diag: dict,
+    t_low: float,
+    t_high: float,
+) -> tuple[float, list[str]]:
+    """Apply transparent consistency & OOD authenticity guardrails without overriding valid matches."""
     ns = diag["numeric_signals"]
-    has_severe_skill_gap = ns["jd_skills_count"] >= 3 and ns["skill_match_ratio"] < 0.30
-    has_exp_and_skill_gap = ns["exp_confirmed_deficit"] >= 2.0 and ns["skill_match_ratio"] < 0.50
-    if (has_severe_skill_gap or has_exp_and_skill_gap) and raw_score >= t_high:
-        return min(raw_score, t_high - 2.0), True
-    return raw_score, False
+    flags: list[str] = []
+    adj = raw_score
+
+    # 1. Authenticity / OOD Gate: comma-only keyword spam or non-resume spec/fragment
+    is_keyword_spam = ns.get("resume_structure_score", 1.0) < 0.30 and ns.get("action_verb_density", 1.0) < 0.008
+    is_non_resume_ood = (
+        ns.get("resume_structure_score", 1.0) < 0.35
+        and ns["skill_match_ratio"] < 0.35
+        and diag["experience_assessment"]["status"] == "Missing Information"
+    )
+    if is_keyword_spam or is_non_resume_ood:
+        if adj >= t_low:
+            adj = min(adj, t_low - 3.0)
+        flags.append("ood_low_resume_structure")
+
+    # 2. Core-Skill & Partial-Stack Consistency Guard: prevent 33-44% partial stacks from scoring Suitable
+    has_partial_stack_gap = ns["jd_skills_count"] >= 4 and ns["skill_match_ratio"] < 0.45
+    has_core_skill_gap = ns.get("core_jd_skills_count", 0.0) >= 2 and ns.get("core_skill_match_ratio", 1.0) < 0.45
+    has_exp_and_skill_gap = ns["exp_confirmed_deficit"] >= 2.0 and ns["skill_match_ratio"] < 0.55
+    if (has_partial_stack_gap or has_core_skill_gap or has_exp_and_skill_gap) and adj >= t_high:
+        adj = min(adj, t_high - 2.0)
+        flags.append("confirmed_core_or_exp_gap")
+
+    return adj, flags
 
 
 def _build_explanation(
@@ -105,7 +129,7 @@ def predict(resume: str, job_description: str) -> dict:
             },
             "prediction_explanation": "Cannot reliably match because resume or job description contains fewer than 5 words.",
             "class_probabilities": {"Unsuitable": 1.0, "Partially Suitable": 0.0, "Suitable": 0.0},
-            "score_details": {"raw_expected_score": 0.0, "model": "guardrail"},
+            "score_details": {"raw_expected_score": 0.0, "guardrail_flags": ["insufficient_text"], "model": "guardrail"},
         }
 
     bundle = _load_bundle()
@@ -120,9 +144,9 @@ def predict(resume: str, job_description: str) -> dict:
     proba = bundle["model"].predict_proba(X_sub)[0]
     raw_score = float(np.clip(100.0 * (0.5 * proba[1] + 1.0 * proba[2]), 0.0, 100.0))
 
-    thresholds = bundle.get("score_thresholds") or (38.0, 60.0)
+    thresholds = bundle.get("score_thresholds") or (33.0, 48.0)
     t_low, t_high = float(thresholds[0]), float(thresholds[1])
-    adj_raw_score, guardrail_applied = apply_consistency_guardrail(raw_score, diag, t_high)
+    adj_raw_score, guardrail_flags = apply_consistency_guardrail(raw_score, diag, t_low, t_high)
     matching_score = _normalize_score(adj_raw_score, t_low, t_high)
 
     if matching_score >= 70.0:
@@ -132,12 +156,18 @@ def predict(resume: str, job_description: str) -> dict:
     else:
         suitability = "Unsuitable"
 
+    missing_info = list(diag["missing_information"])
+    if "ood_low_resume_structure" in guardrail_flags:
+        missing_info.append("Low candidate resume structure / non-resume or keyword-only text detected.")
+
     missing_summary = [f"[Confirmed Mismatch] {m}" for m in diag["confirmed_mismatches"]] + [
-        f"[Missing Info] {m}" for m in diag["missing_information"]
+        f"[Missing Info] {m}" for m in missing_info
     ]
     explanation = _build_explanation(suitability, matching_score, diag, feat_map)
-    if guardrail_applied:
-        explanation += " Consistency guardrail applied: confirmed experience/skill mismatch prevents 'Suitable' rating."
+    if "ood_low_resume_structure" in guardrail_flags:
+        explanation += " Authenticity gate applied: document lacks standard resume work/narrative structure."
+    elif "confirmed_core_or_exp_gap" in guardrail_flags:
+        explanation += " Consistency guardrail applied: confirmed core-skill or experience gap caps rating below 'Suitable'."
 
     return {
         "matching_score": matching_score,
@@ -145,7 +175,7 @@ def predict(resume: str, job_description: str) -> dict:
         "matched_skills": list(diag["matched_skills"]),
         "missing_mandatory_requirements": {
             "confirmed_mismatches": list(diag["confirmed_mismatches"]),
-            "missing_information": list(diag["missing_information"]),
+            "missing_information": missing_info,
             "summary": missing_summary,
         },
         "experience_and_qualification_assessment": {
@@ -160,7 +190,8 @@ def predict(resume: str, job_description: str) -> dict:
         },
         "score_details": {
             "raw_expected_score": round(raw_score, 2),
-            "consistency_guardrail_applied": guardrail_applied,
+            "consistency_guardrail_applied": bool(guardrail_flags),
+            "guardrail_flags": guardrail_flags,
             "normalized_thresholds": {"Suitable": ">= 70.0", "Partially Suitable": "40.0 - 69.9", "Unsuitable": "< 40.0"},
             "model": bundle["model_name"],
         },
